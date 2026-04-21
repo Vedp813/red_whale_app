@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "595215367350",
+    "project_id": "redwhale-backend",
+    "storage_bucket": "redwhale-backend.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:595215367350:android:515bc5b1a52ca18fdcfa17",
+        "android_client_info": {
+          "package_name": "com.redwhale.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "595215367350-8j0o21n8qdn64c7nne1lh38kidd7reik.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdOKkhj5P2M1VSYrjUWGFvzitf6DFY_pA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "595215367350-8j0o21n8qdn64c7nne1lh38kidd7reik.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "595215367350-sao895m18ugt8baug0860kibf0fv2f61.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.redwhale.app"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

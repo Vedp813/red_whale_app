@@ -40,6 +40,7 @@ dependencies:
   firebase_auth: ^6.4.0
   google_sign_in: ^7.2.0
   image_picker: ^0.8.7
+  material_design_icons_flutter: ^5.0.6595
 
 dev_dependencies:
   flutter_test:

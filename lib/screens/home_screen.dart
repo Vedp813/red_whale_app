@@ -141,6 +141,8 @@ class _HomeScreenState extends State<HomeScreen>
           return Header(
             photoUrl: photo,
             title: 'Red Whale',
+            streak: (auth.streak ?? 0) as int,
+            maxStreak: (auth.maxStreak ?? 0) as int,
             coins: (auth.credits ?? 0) as int,
             onMenu: () => Scaffold.of(ctx).openDrawer(),
           );

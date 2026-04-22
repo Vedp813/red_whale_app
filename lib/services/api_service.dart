@@ -47,7 +47,7 @@ class ApiService {
     List<int>? imageBytes,
     String? filename,
   }) async {
-    final uri = Uri.parse('$baseUrl/submit-task');
+    final uri = Uri.parse('$baseUrl/submit/task');
 
     final request = http.MultipartRequest('POST', uri);
     request.headers['Authorization'] = 'Bearer $idToken';

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../screens/task_screen.dart';
+import '../screens/my_tasks_screen.dart';
 import '../theme/app_theme.dart';
 
 class AppDrawer extends StatelessWidget {
@@ -58,13 +59,10 @@ class AppDrawer extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(children: [
-                _DrawerNavItem(icon: Icons.person_outline_rounded, label: 'Profile', onTap: () => Navigator.pop(context)),
-                const SizedBox(height: 6),
-                _DrawerNavItem(icon: Icons.task_alt_rounded, label: 'My Tasks', onTap: () => Navigator.pop(context)),
-                const SizedBox(height: 6),
-                _DrawerNavItem(icon: Icons.bar_chart_rounded, label: 'Progress', onTap: () => Navigator.pop(context)),
-                const SizedBox(height: 6),
-                _DrawerNavItem(icon: Icons.settings_outlined, label: 'Settings', onTap: () => Navigator.pop(context)),
+                _DrawerNavItem(icon: Icons.task_alt_rounded, label: 'My Tasks', onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyTasksScreen()));
+                }),
               ]),
             ),
             const Spacer(),

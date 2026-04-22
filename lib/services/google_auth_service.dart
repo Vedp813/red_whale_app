@@ -59,6 +59,8 @@ class GoogleAuthService {
             displayName: userCredential.user?.displayName ?? userInfo.email ?? '',
             photoUrl: userCredential.user?.photoURL ?? '',
             credits: userInfo.fishCoins,
+            streak: userInfo.streak,
+            maxStreak: userInfo.maxStreak,
           );
 
         } catch (e) {

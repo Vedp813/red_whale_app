@@ -73,6 +73,14 @@ class AuthProviderSignIn extends ChangeNotifier {
         if (userInfo['credits'] != null) {
           _credits = userInfo['credits'];
         }
+        if (userInfo['streak'] != null) {
+          final val = userInfo['streak'];
+          _streak = (val is int) ? val : int.tryParse(val.toString()) ?? _streak;
+        }
+        if (userInfo['max_streak'] != null) {
+          final ms = userInfo['max_streak'];
+          _maxStreak = (ms is int) ? ms : int.tryParse(ms.toString()) ?? _maxStreak;
+        }
         if (userInfo['premium_expiry_date'] != null) {
           _premiumExpiryDate = DateTime.tryParse(userInfo['premium_expiry_date']);
         }
@@ -85,6 +93,10 @@ class AuthProviderSignIn extends ChangeNotifier {
 
   int _credits = 0;
   int get credits => _credits;
+  int _streak = 0;
+  int? get streak => _streak;
+  int _maxStreak = 0;
+  int? get maxStreak => _maxStreak;
 
   List<String>? _preferredColumns;
   List<String>? get preferredColumns => _preferredColumns;
@@ -142,12 +154,14 @@ class AuthProviderSignIn extends ChangeNotifier {
   String? _photoUrl;
   String? get photoUrl => _photoUrl;
 
-  void setUser({required String idToken, String? email, String? displayName, String? photoUrl, int? credits}) {
+  void setUser({required String idToken, String? email, String? displayName, String? photoUrl, int? credits, int? streak, int? maxStreak}) {
     _idToken = idToken;
     _email = email;
     _displayName = displayName;
     _photoUrl = photoUrl;
     if (credits != null) _credits = credits;
+    if (streak != null) _streak = streak;
+    if (maxStreak != null) _maxStreak = maxStreak;
     notifyListeners();
     startAutoRefresh();
   }
@@ -168,6 +182,8 @@ class AuthProviderSignIn extends ChangeNotifier {
     _displayName = null;
     _photoUrl = null;
     _credits = 0;
+    _streak = 0;
+    _maxStreak = 0;
     _preferredColumns = null;
     _premiumExpiryDate = null;
     notifyListeners();

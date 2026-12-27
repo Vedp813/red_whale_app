@@ -16,24 +16,38 @@ class GoogleButton extends StatelessWidget {
         onPressed: onPressed,
         icon: Padding(
           padding: const EdgeInsets.only(right: 8.0),
-          child: SizedBox(width: 28, height: 28, child: _assetOrIcon('assets/google.png')),
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: _assetOrIcon('assets/google.png'),
+          ),
         ),
-        label: const Text('Continue with Google', style: TextStyle(fontSize: 16, color: Colors.black87)),
+        label: const Text(
+          'Continue with Google',
+          style: TextStyle(fontSize: 16, color: Colors.black87),
+        ),
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.all(Colors.white),
           side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
-            if (states.contains(WidgetState.hovered) || states.contains(WidgetState.pressed)) {
-              return BorderSide(color: primary.withOpacity(0.7), width: 2.0);
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.pressed)) {
+              return BorderSide(
+                color: primary.withValues(alpha: 0.7),
+                width: 2.0,
+              );
             }
             return BorderSide(color: primary, width: 2.0);
           }),
           overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
-            if (states.contains(WidgetState.hovered) || states.contains(WidgetState.pressed)) {
-              return primary.withOpacity(0.08);
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.pressed)) {
+              return primary.withValues(alpha: 0.08);
             }
             return null;
           }),
-          shape: WidgetStateProperty.all(RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0))),
+          shape: WidgetStateProperty.all(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+          ),
         ),
       ),
     );
@@ -45,7 +59,8 @@ class GoogleButton extends StatelessWidget {
       width: 36,
       height: 36,
       fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) => Icon(Icons.image_not_supported, color: Colors.grey.shade700),
+      errorBuilder: (context, error, stackTrace) =>
+          Icon(Icons.image_not_supported, color: Colors.grey.shade700),
     );
   }
 }

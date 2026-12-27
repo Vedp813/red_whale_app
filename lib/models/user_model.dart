@@ -6,19 +6,45 @@ class UserModel {
   final int maxStreak;
   final int curTaskId;
   final String curTaskStatus;
+  final String? curTaskLocalDate;
+  final DateTime? lastUnlockDate;
 
-  UserModel({required this.uid, this.email, required this.fishCoins, required this.streak, required this.maxStreak, required this.curTaskId, required this.curTaskStatus});
+  const UserModel({
+    required this.uid,
+    this.email,
+    required this.fishCoins,
+    required this.streak,
+    required this.maxStreak,
+    required this.curTaskId,
+    required this.curTaskStatus,
+    this.curTaskLocalDate,
+    this.lastUnlockDate,
+  });
+
+  static int _asInt(dynamic value, [int fallback = 0]) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? fallback;
+    return fallback;
+  }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    DateTime? parsedUnlock;
+    final rawUnlock = json['task_unlock_date'];
+    if (rawUnlock is String && rawUnlock.isNotEmpty) {
+      parsedUnlock = DateTime.tryParse(rawUnlock);
+    }
+
     return UserModel(
-      uid: json['uid'] ?? json['uid'.toString()] ?? '',
-      email: json['email'],
-      fishCoins: json['fish_coins'] ?? 0,
-      // API may return either 'streak' or 'cur_streak'
-      streak: json['streak'] ?? json['cur_streak'] ?? 0,
-      maxStreak: json['max_streak'] ?? 0, 
-      curTaskId: json['cur_task_id'] ?? 0,
-      curTaskStatus: json['cur_task_status'] ?? 'NOT_DONE',
+      uid: (json['uid'] ?? '').toString(),
+      email: json['email']?.toString(),
+      fishCoins: _asInt(json['fish_coins']),
+      streak: _asInt(json['cur_streak'] ?? json['streak']),
+      maxStreak: _asInt(json['max_streak']),
+      curTaskId: _asInt(json['cur_task_id']),
+      curTaskStatus: (json['cur_task_status'] ?? 'NOT_DONE').toString(),
+      curTaskLocalDate: json['cur_task_local_date']?.toString(),
+      lastUnlockDate: parsedUnlock,
     );
   }
 }

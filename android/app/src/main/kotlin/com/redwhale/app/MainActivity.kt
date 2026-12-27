@@ -1,4 +1,4 @@
-package com.example.red_whale
+package com.redwhale.app
 
 import io.flutter.embedding.android.FlutterActivity
 

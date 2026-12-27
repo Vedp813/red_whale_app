@@ -43,3 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Android signing keys (never commit release keystores)
+key.properties
+*.jks
+*.keystore
+
+# Local release binaries
+/releases/

@@ -1,7 +1,7 @@
 /// Default Render backend URL.
 /// After deploying `redwhale-backend-main` on Render, update `defaultBaseUrl` below
 /// (or build with `--dart-define=API_BASE_URL=https://<your-service>.onrender.com/api/v1`).
-const String defaultBaseUrl = 'https://redwhale-api.onrender.com/api/v1';
+const String defaultBaseUrl = 'https://red-whale-backend.onrender.com/api/v1';
 
 const String baseUrl = String.fromEnvironment(
   'API_BASE_URL',

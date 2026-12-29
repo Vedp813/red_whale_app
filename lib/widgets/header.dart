@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 
+import '../screens/ocean_sanctuary_screen.dart';
 import '../theme/app_theme.dart';
+import 'vector_whale_art.dart';
 
 class Header extends StatelessWidget implements PreferredSizeWidget {
   const Header({
@@ -12,6 +13,7 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
     required this.coins,
     required this.streak,
     required this.maxStreak,
+    this.buoyShields = 0,
     required this.onMenu,
   });
 
@@ -21,6 +23,7 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
   final int coins;
   final int streak;
   final int maxStreak;
+  final int buoyShields;
   final VoidCallback onMenu;
 
   @override
@@ -35,85 +38,126 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
   void _showProgressSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 26),
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
           decoration: BoxDecoration(
             color: AppTheme.drawerBg,
             borderRadius: BorderRadius.circular(28),
             border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.4),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
-              ),
-            ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'Your Ocean Progress',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
+                const SizedBox(height: 16),
+                const Text(
+                  'Your Ocean Progress',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Complete one mindful challenge each day before local midnight to grow your streak and collect Fish Coins.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppTheme.textMuted,
-                  fontSize: 13,
-                  height: 1.45,
+                const SizedBox(height: 6),
+                const Text(
+                  'Complete one mindful real-world wave before local midnight to grow your streak and collect Fish Coins.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 13,
+                    height: 1.45,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatSheetCard(
-                      icon: MdiIcons.fish,
-                      iconColor: Colors.amber,
-                      value: '$coins',
-                      label: 'Fish Coins',
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatSheetCard(
+                        iconWidget: const FishCoinIcon(
+                          size: 21,
+                          color: Colors.amber,
+                        ),
+                        value: '$coins',
+                        label: 'Fish Coins',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StatSheetCard(
+                        iconWidget: const Icon(
+                          Icons.local_fire_department_rounded,
+                          color: AppTheme.whaleLight,
+                          size: 22,
+                        ),
+                        value: '$streak',
+                        label: 'Day Streak',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StatSheetCard(
+                        iconWidget: const Icon(
+                          Icons.support_rounded,
+                          color: Color(0xFF4FC3F7),
+                          size: 22,
+                        ),
+                        value: '$buoyShields/2',
+                        label: 'Streak Buoys',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: 50,
+                    minWidth: double.infinity,
+                  ),
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.whaleCrimson,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const OceanSanctuaryScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.water_rounded, size: 19),
+                    label: const Text(
+                      'Visit Fish Coin Ocean Sanctuary',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatSheetCard(
-                      icon: MdiIcons.fire,
-                      iconColor: AppTheme.whaleLight,
-                      value: '$streak',
-                      label: 'Current Streak',
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatSheetCard(
-                      icon: Icons.emoji_events_rounded,
-                      iconColor: const Color(0xFF4FC3F7),
-                      value: '$maxStreak',
-                      label: 'Best Streak',
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -131,32 +175,36 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
       leading: Padding(
         padding: const EdgeInsets.only(left: 14),
         child: Center(
-          child: InkWell(
-            onTap: onMenu,
-            customBorder: const CircleBorder(),
-            child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppTheme.whaleLight.withValues(alpha: 0.85),
-                  width: 2,
+          child: Semantics(
+            button: true,
+            label: 'Open navigation drawer',
+            child: InkWell(
+              onTap: onMenu,
+              customBorder: const CircleBorder(),
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppTheme.whaleLight.withValues(alpha: 0.85),
+                    width: 2,
+                  ),
                 ),
-              ),
-              child: CircleAvatar(
-                radius: 17,
-                backgroundColor: AppTheme.drawerCard,
-                backgroundImage: hasPhoto ? NetworkImage(photoUrl!) : null,
-                child: !hasPhoto
-                    ? Text(
-                        _initial,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                        ),
-                      )
-                    : null,
+                child: CircleAvatar(
+                  radius: 17,
+                  backgroundColor: AppTheme.drawerCard,
+                  backgroundImage: hasPhoto ? NetworkImage(photoUrl!) : null,
+                  child: !hasPhoto
+                      ? Text(
+                          _initial,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        )
+                      : null,
+                ),
               ),
             ),
           ),
@@ -164,10 +212,12 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
       ),
       title: Text(
         title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w800,
-          fontSize: 19,
+          fontSize: 18.5,
           letterSpacing: 0.2,
         ),
       ),
@@ -184,7 +234,7 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
                 onTap: () => _showProgressSheet(context),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
+                    horizontal: 11,
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
@@ -196,11 +246,7 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        MdiIcons.fish,
-                        color: Colors.amber,
-                        size: 17,
-                      ),
+                      const FishCoinIcon(size: 16, color: Colors.amber),
                       const SizedBox(width: 5),
                       Text(
                         '$coins',
@@ -213,15 +259,15 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
                       Container(
                         width: 1,
                         height: 13,
-                        margin: const EdgeInsets.symmetric(horizontal: 9),
+                        margin: const EdgeInsets.symmetric(horizontal: 8),
                         color: Colors.white24,
                       ),
                       const Icon(
-                        MdiIcons.fire,
+                        Icons.local_fire_department_rounded,
                         color: AppTheme.whaleLight,
                         size: 17,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 3),
                       Text(
                         '$streak',
                         style: const TextStyle(
@@ -244,14 +290,12 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
 
 class _StatSheetCard extends StatelessWidget {
   const _StatSheetCard({
-    required this.icon,
-    required this.iconColor,
+    required this.iconWidget,
     required this.value,
     required this.label,
   });
 
-  final IconData icon;
-  final Color iconColor;
+  final Widget iconWidget;
   final String value;
   final String label;
 
@@ -266,13 +310,13 @@ class _StatSheetCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(icon, color: iconColor, size: 22),
+          iconWidget,
           const SizedBox(height: 6),
           Text(
             value,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 20,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
             ),
           ),

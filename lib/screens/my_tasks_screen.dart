@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../models/task_model.dart';
 import '../provider/auth_provider_signin.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/ocean_themes.dart';
+import '../widgets/vector_whale_art.dart';
 
 class MyTasksScreen extends StatefulWidget {
   const MyTasksScreen({super.key});
@@ -16,25 +17,49 @@ class MyTasksScreen extends StatefulWidget {
 
 class _MyTasksScreenState extends State<MyTasksScreen> {
   bool _loading = true;
+  bool _loadingMore = false;
   String? _error;
-  TaskHistoryResponse? _history;
-  final List<TaskModel> _fallbackTasks = [];
+  TaskHistoryResponse? _historyHeader;
+  final List<TaskSubmissionItem> _submissions = [];
+  String? _nextCursor;
+  bool _hasMore = false;
 
   @override
   void initState() {
     super.initState();
-    _loadTasks();
+    _loadInitial();
   }
 
-  Future<void> _loadTasks() async {
+  Future<void> _loadInitial() async {
     setState(() {
       _loading = true;
       _error = null;
-      _history = null;
-      _fallbackTasks.clear();
+      _submissions.clear();
+      _nextCursor = null;
+      _hasMore = false;
     });
 
     final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
+    await auth.flushOfflineQueue();
+
+    if (auth.isGuest || !auth.isAuthenticated) {
+      final q = auth.todayQuest;
+      if (!mounted) return;
+      setState(() {
+        _historyHeader = TaskHistoryResponse(
+          curTaskId: q.taskId,
+          curTask: q.task,
+          curGentleTask: q.gentleTask,
+          curTaskStatus: auth.curTaskStatus,
+          curTaskLocalDate: q.questDate,
+          submissions: auth.guestHistory,
+        );
+        _submissions.addAll(auth.guestHistory);
+        _loading = false;
+      });
+      return;
+    }
+
     final token = await auth.getFreshIdToken() ?? auth.idToken;
     if (token == null || token.isEmpty) {
       if (!mounted) return;
@@ -46,48 +71,68 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
     }
 
     try {
-      final history = await ApiService.fetchTaskHistory(token);
+      final page = await ApiService.fetchTaskHistory(token, limit: 20);
       if (!mounted) return;
       setState(() {
-        _history = history;
+        _historyHeader = page;
+        _submissions.addAll(page.submissions);
+        _nextCursor = page.nextCursor;
+        _hasMore = page.hasMore;
         _loading = false;
       });
-      return;
     } catch (_) {
-      // Fallback for older backend deployments without /submit/history
-    }
-
-    try {
-      final user = await ApiService.fetchLoginInfo(token);
-      final futures = <Future<TaskModel?>>[];
-      for (int id = user.curTaskId; id >= 0; id--) {
-        futures.add(
-          ApiService.fetchTask(id, idToken: token)
-              .then<TaskModel?>((t) => t)
-              .catchError((_) => null),
-        );
-      }
-      final results = await Future.wait(futures);
-      for (final item in results) {
-        if (item != null) _fallbackTasks.add(item);
-      }
-      if (!mounted) return;
-      setState(() => _loading = false);
-    } catch (e) {
+      // Offline fallback to local cached quest + local pending history
+      final q = auth.todayQuest;
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load tasks: $e';
+        _historyHeader = TaskHistoryResponse(
+          curTaskId: q.taskId,
+          curTask: q.task,
+          curGentleTask: q.gentleTask,
+          curTaskStatus: auth.curTaskStatus,
+          curTaskLocalDate: q.questDate,
+          submissions: auth.guestHistory,
+        );
+        _submissions.addAll(auth.guestHistory);
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore || _nextCursor == null) return;
+    setState(() => _loadingMore = true);
+    final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
+    final token = await auth.getFreshIdToken() ?? auth.idToken;
+    if (token == null || token.isEmpty) {
+      setState(() => _loadingMore = false);
+      return;
+    }
+    try {
+      final page = await ApiService.fetchTaskHistory(
+        token,
+        cursor: _nextCursor,
+        limit: 20,
+      );
+      if (!mounted) return;
+      setState(() {
+        _submissions.addAll(page.submissions);
+        _nextCursor = page.nextCursor;
+        _hasMore = page.hasMore;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthProviderSignIn>(context);
+    final palette = OceanThemes.byId(auth.activeTheme);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF072C3F),
+      backgroundColor: palette.bottomColor,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text(
@@ -101,20 +146,8 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: AppTheme.cardWhite),
       ),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF0F577A),
-              AppTheme.oceanDeep,
-              Color(0xFF062637),
-            ],
-          ),
-        ),
+      body: DecoratedBox(
+        decoration: BoxDecoration(gradient: palette.backgroundGradient()),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(16.0),
@@ -123,26 +156,24 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
                     child: CircularProgressIndicator(color: Colors.white),
                   )
                 : _error != null
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton(
-                              onPressed: _loadTasks,
-                              child: const Text('Retry'),
-                            ),
-                          ],
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white),
                         ),
-                      )
-                    : _history != null
-                        ? _buildHistoryBody(_history!, auth)
-                        : _buildFallbackList(),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: _loadInitial,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
+                : _buildHistoryBody(auth, palette),
           ),
         ),
       ),
@@ -150,54 +181,131 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
   }
 
   Widget _buildHistoryBody(
-    TaskHistoryResponse history,
     AuthProviderSignIn auth,
+    OceanThemePalette palette,
   ) {
-    final isDoneToday = history.curTaskStatus.toUpperCase() == 'DONE';
+    final header = _historyHeader;
+    final isDoneToday =
+        (header?.curTaskStatus ?? auth.curTaskStatus).toUpperCase() == 'DONE';
 
     return RefreshIndicator(
-      onRefresh: _loadTasks,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        children: [
-          // Top Summary Banner
-          Row(
-            children: [
-              Expanded(
-                child: _HistoryStatTile(
-                  icon: Icons.check_circle_outline_rounded,
-                  color: const Color(0xFF2ECC71),
-                  value: '${history.submissions.length}',
-                  label: 'Completed',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _HistoryStatTile(
-                  icon: MdiIcons.fire,
-                  color: AppTheme.whaleLight,
-                  value: '${auth.streak}',
-                  label: 'Day Streak',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _HistoryStatTile(
-                  icon: MdiIcons.fish,
-                  color: Colors.amber,
-                  value: '${auth.credits}',
-                  label: 'Fish Coins',
-                ),
-              ),
-            ],
+      onRefresh: _loadInitial,
+      child: Scrollbar(
+        thumbVisibility: true,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
           ),
-          const SizedBox(height: 22),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _HistoryStatTile(
+                    iconWidget: const Icon(
+                      Icons.check_circle_outline_rounded,
+                      color: Color(0xFF2ECC71),
+                      size: 20,
+                    ),
+                    value: '${_submissions.length}',
+                    label: 'Completed',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _HistoryStatTile(
+                    iconWidget: const Icon(
+                      Icons.local_fire_department_rounded,
+                      color: AppTheme.whaleLight,
+                      size: 20,
+                    ),
+                    value: '${auth.streak}',
+                    label: 'Day Streak',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _HistoryStatTile(
+                    iconWidget: const FishCoinIcon(
+                      size: 19,
+                      color: Colors.amber,
+                    ),
+                    value: '${auth.credits}',
+                    label: 'Fish Coins',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
 
-          if (history.curTask.isNotEmpty) ...[
+            if (header != null && header.curTask.isNotEmpty) ...[
+              const Text(
+                "TODAY'S WAVE",
+                style: TextStyle(
+                  color: AppTheme.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                color: palette.cardSurface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: isDoneToday
+                        ? const Color(0xFF27AE60)
+                        : AppTheme.whaleCrimson.withValues(alpha: 0.7),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            isDoneToday
+                                ? Icons.check_circle_rounded
+                                : Icons.pending_actions_rounded,
+                            color: isDoneToday
+                                ? const Color(0xFF2ECC71)
+                                : Colors.amber,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              isDoneToday
+                                  ? 'Completed Today'
+                                  : 'Active Today (Wave #${header.curTaskId + 1})',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        header.curTask,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14.5,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+            ],
+
             const Text(
-              "TODAY'S CHALLENGE",
+              'COMPLETED WAVES',
               style: TextStyle(
                 color: AppTheme.textMuted,
                 fontSize: 12,
@@ -206,280 +314,187 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            Card(
-              color: AppTheme.drawerCard,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(
-                  color: isDoneToday
-                      ? const Color(0xFF27AE60)
-                      : AppTheme.whaleCrimson.withValues(alpha: 0.7),
+            if (_submissions.isEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 32,
+                  horizontal: 20,
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const Column(
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          isDoneToday
-                              ? Icons.check_circle_rounded
-                              : Icons.pending_actions_rounded,
-                          color: isDoneToday
-                              ? const Color(0xFF2ECC71)
-                              : Colors.amber,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          isDoneToday
-                              ? 'Completed Today'
-                              : 'Active Today (Challenge #${history.curTaskId + 1})',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
+                    RedWhaleVectorIllustration(size: 64),
+                    SizedBox(height: 12),
                     Text(
-                      history.curTask,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14.5,
-                        height: 1.45,
+                      'Your wave log is waiting',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      'Hold the Red Whale on Home to complete your first mindful daily quest!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppTheme.textMuted,
+                        fontSize: 13.5,
+                        height: 1.4,
                       ),
                     ),
                   ],
                 ),
-              ),
-            ),
-            const SizedBox(height: 22),
-          ],
-          const Text(
-            'COMPLETED HISTORY',
-            style: TextStyle(
-              color: AppTheme.textMuted,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (history.submissions.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                children: [
-                  Image.asset(
-                    'assets/logo.png',
-                    height: 56,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.phishing_rounded,
-                      size: 40,
-                      color: AppTheme.whaleLight,
+              )
+            else
+              ..._submissions.map((item) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Card(
+                    color: palette.cardSurface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Your quest log is waiting',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Hold the Red Whale on Home to complete your first daily challenge!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppTheme.textMuted,
-                      fontSize: 13.5,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            ...history.submissions.map((item) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Card(
-                  color: AppTheme.drawerCard,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(15.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: const BoxDecoration(
-                                color: AppTheme.oceanMid,
-                                shape: BoxShape.circle,
+                    child: Padding(
+                      padding: const EdgeInsets.all(15.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: const BoxDecoration(
+                                  color: AppTheme.oceanMid,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.task_alt_rounded,
+                                  color: Colors.white,
+                                  size: 17,
+                                ),
                               ),
-                              child: const Icon(
-                                Icons.task_alt_rounded,
-                                color: Colors.white,
-                                size: 18,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  item.usedGentleSwap
+                                      ? 'Wave #${item.taskId + 1} · 🌧️ Gentle Wave'
+                                      : 'Wave #${item.taskId + 1}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
+                              if (item.pendingOfflineSync)
+                                const Padding(
+                                  padding: EdgeInsets.only(right: 6),
+                                  child: Icon(
+                                    Icons.cloud_upload_outlined,
+                                    size: 16,
+                                    color: Colors.amber,
+                                  ),
+                                ),
+                              if (item.hasImage)
+                                const Padding(
+                                  padding: EdgeInsets.only(right: 8),
+                                  child: Icon(
+                                    Icons.photo_outlined,
+                                    size: 16,
+                                    color: AppTheme.textMuted,
+                                  ),
+                                ),
+                              if (item.localDate != null &&
+                                  item.localDate!.isNotEmpty)
+                                Text(
+                                  item.localDate!,
+                                  style: const TextStyle(
+                                    color: AppTheme.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            item.task,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 14.5,
+                              height: 1.4,
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
+                          ),
+                          if (item.details.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                               child: Text(
-                                'Challenge #${item.taskId + 1}',
+                                '“${item.details}”',
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
                             ),
-                            if (item.hasImage)
-                              const Padding(
-                                padding: EdgeInsets.only(right: 8),
-                                child: Icon(
-                                  Icons.photo_outlined,
-                                  size: 16,
-                                  color: AppTheme.textMuted,
-                                ),
-                              ),
-                            if (item.localDate != null &&
-                                item.localDate!.isNotEmpty)
-                              Text(
-                                item.localDate!,
-                                style: const TextStyle(
-                                  color: AppTheme.textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
                           ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          item.task,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14.5,
-                            height: 1.4,
-                          ),
-                        ),
-                        if (item.details.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '“${item.details}”',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.5,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                          ),
                         ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            }),
-        ],
-      ),
-    );
-  }
+                );
+              }),
 
-  Widget _buildFallbackList() {
-    if (_fallbackTasks.isEmpty) {
-      return const Center(
-        child: Text(
-          'No previous tasks found',
-          style: TextStyle(color: AppTheme.textMuted),
+            if (_hasMore) ...[
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: _loadingMore ? null : _loadMore,
+                  child: _loadingMore
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Load Older Waves'),
+                ),
+              ),
+            ],
+          ],
         ),
-      );
-    }
-    return ListView.separated(
-      itemCount: _fallbackTasks.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (ctx, i) {
-        final t = _fallbackTasks[i];
-        return Card(
-          color: AppTheme.drawerCard,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: const BoxDecoration(
-                        color: AppTheme.oceanMid,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.task_alt_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Challenge #${t.taskId + 1}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  t.task,
-                  style: const TextStyle(color: Colors.white70, fontSize: 15),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+      ),
     );
   }
 }
 
 class _HistoryStatTile extends StatelessWidget {
   const _HistoryStatTile({
-    required this.icon,
-    required this.color,
+    required this.iconWidget,
     required this.value,
     required this.label,
   });
 
-  final IconData icon;
-  final Color color;
+  final Widget iconWidget;
   final String value;
   final String label;
 
@@ -494,7 +509,7 @@ class _HistoryStatTile extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 20),
+          iconWidget,
           const SizedBox(height: 5),
           Text(
             value,
@@ -507,6 +522,7 @@ class _HistoryStatTile extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppTheme.textMuted,
               fontSize: 11.5,

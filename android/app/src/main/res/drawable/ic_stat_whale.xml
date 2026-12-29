@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome white Red Whale silhouette for Android status bar notifications -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.2,16.0 C5.6,15.8 4.4,13.6 3.9,11.6 C2.1,11.3 1.4,9.9 1.6,9.2 C2.8,9.0 3.9,9.6 4.7,10.3 C5.7,9.1 7.2,9.2 7.5,9.7 C7.3,11.1 6.2,11.8 5.6,12.2 C6.4,13.6 7.9,12.4 9.2,10.4 C11.4,6.9 18.2,6.4 20.8,10.5 C22.1,12.7 21.4,15.4 19.8,16.0 C16.6,16.6 11.4,16.3 8.2,16.0 Z M17.5,11.4 A1.0,1.2 0 1,0 17.5,13.8 A1.0,1.2 0 1,0 17.5,11.4 Z" />
+</vector>

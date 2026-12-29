@@ -1,8 +1,8 @@
 name: red_whale
-description: "Red Whale — One mindful daily challenge a day, unlocked on your local time."
+description: "Red Whale — One mindful real-world quest every day, unlocked on your local time."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.9.2
@@ -10,14 +10,17 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
   provider: ^6.0.5
   http: ^1.6.0
   firebase_core: ^4.7.0
   firebase_auth: ^6.4.0
   google_sign_in: ^7.2.0
   image_picker: ^0.8.7
-  material_design_icons_flutter: ^5.0.6595
+  shared_preferences: ^2.0.15
+  flutter_local_notifications: ^19.0.0
+  timezone: ^0.10.0
+  share_plus: ^11.0.0
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
@@ -26,5 +29,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/

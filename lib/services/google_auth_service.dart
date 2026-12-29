@@ -9,8 +9,9 @@ import 'package:provider/provider.dart';
 import '../config.dart';
 import '../models/user_model.dart';
 import '../provider/auth_provider_signin.dart';
-import '../widgets/tosty.dart';
+import '../widgets/app_toast.dart';
 import 'api_service.dart';
+import 'connectivity_helper.dart';
 
 class GoogleAuthService {
   static bool _initialized = false;
@@ -26,8 +27,38 @@ class GoogleAuthService {
   }
 
   static Future<bool> signInWithGoogle(BuildContext context) async {
+    final authProvider = Provider.of<AuthProviderSignIn>(
+      context,
+      listen: false,
+    );
+
+    // Check connectivity BEFORE invoking GMS so offline taps never trigger white ErrorActivity
+    // or a misleading "Sign-in cancelled" toast.
+    final online = await ConnectivityHelper.hasInternetConnection();
+    if (!online) {
+      if (context.mounted) {
+        AppToast.show(
+          context,
+          "You're offline — try Today's Quest offline as Guest!",
+          type: AppToastType.info,
+        );
+      }
+      return false;
+    }
+
+    final ready = await authProvider.ensureFirebaseReady();
+    if (!ready) {
+      if (context.mounted) {
+        AppToast.show(
+          context,
+          'Google sign-in is unavailable on this device. Try Email or Guest mode!',
+          type: AppToastType.info,
+        );
+      }
+      return false;
+    }
+
     final googleSignIn = GoogleSignIn.instance;
-    final authProvider = Provider.of<AuthProviderSignIn>(context, listen: false);
 
     try {
       await _ensureInitialized();
@@ -38,14 +69,11 @@ class GoogleAuthService {
       final GoogleSignInAuthentication googleAuth = googleUser.authentication;
       final String? googleIdToken = googleAuth.idToken;
       if (googleIdToken == null || googleIdToken.isEmpty) {
-        if (kDebugMode) {
-          debugPrint('GoogleSignIn returned no idToken');
-        }
         if (context.mounted) {
-          showTosty(
+          AppToast.show(
             context,
-            'Google sign-in returned no ID token. Check Firebase SHA-1 setup.',
-            type: TostyType.error,
+            'Could not complete Google sign-in. Please try Email or Guest mode.',
+            type: AppToastType.error,
           );
         }
         await googleSignIn.signOut();
@@ -53,16 +81,17 @@ class GoogleAuthService {
       }
 
       final credential = GoogleAuthProvider.credential(idToken: googleIdToken);
-      final userCredential =
-          await FirebaseAuth.instance.signInWithCredential(credential);
+      final userCredential = await FirebaseAuth.instance.signInWithCredential(
+        credential,
+      );
       final firebaseIdToken = await userCredential.user?.getIdToken();
 
       if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
         if (context.mounted) {
-          showTosty(
+          AppToast.show(
             context,
-            'Failed to obtain Firebase ID token.',
-            type: TostyType.error,
+            'Could not verify sign-in session. Please try again.',
+            type: AppToastType.error,
           );
         }
         await googleSignIn.signOut();
@@ -70,77 +99,78 @@ class GoogleAuthService {
       }
 
       try {
-        final UserModel userInfo =
-            await ApiService.fetchLoginInfo(firebaseIdToken);
+        final guestMerge = authProvider.buildPendingGuestMergePayload();
+        final UserModel userInfo = await ApiService.fetchLoginInfo(
+          firebaseIdToken,
+          guestMerge: guestMerge,
+        );
 
-        authProvider.setUser(
+        await authProvider.applyAuthenticatedUser(
           idToken: firebaseIdToken,
-          email: userInfo.email ?? userCredential.user?.email ?? '',
-          displayName:
+          providerKind: 'google',
+          userInfo: userInfo,
+          fallbackDisplayName:
               userCredential.user?.displayName ?? userInfo.email ?? 'Explorer',
           photoUrl: userCredential.user?.photoURL ?? '',
-          credits: userInfo.fishCoins,
-          streak: userInfo.streak,
-          maxStreak: userInfo.maxStreak,
-          curTaskId: userInfo.curTaskId,
-          curTaskStatus: userInfo.curTaskStatus,
         );
         return true;
       } catch (e) {
-        if (kDebugMode) {
-          debugPrint('Backend login failed: $e');
-        }
-        // Keep Firebase session cleared if server login failed so user can retry cleanly
         await googleSignIn.signOut();
         await FirebaseAuth.instance.signOut();
         if (context.mounted) {
-          showTosty(
-            context,
-            'Could not connect to server: $e',
-            type: TostyType.error,
-          );
+          final msg = e is ApiException
+              ? e.userMessage
+              : 'Could not reach Red Whale server. Try Guest mode while offline!';
+          AppToast.show(context, msg, type: AppToastType.error);
         }
         return false;
       }
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
+        final stillOnline = await ConnectivityHelper.hasInternetConnection(
+          timeout: const Duration(milliseconds: 900),
+        );
         if (context.mounted) {
-          showTosty(context, 'Sign-in cancelled', type: TostyType.info);
+          AppToast.show(
+            context,
+            stillOnline
+                ? 'Sign-in cancelled'
+                : "You're offline — try Today's Quest offline as Guest!",
+            type: AppToastType.info,
+          );
         }
         return false;
       }
-      if (kDebugMode) {
-        debugPrint('GoogleSignInException: ${e.code} - ${e.description}');
-      }
       if (context.mounted) {
-        showTosty(
+        AppToast.show(
           context,
-          'Google sign-in error (${e.code.name}). Verify SHA-1 in Firebase.',
-          type: TostyType.error,
+          'Google sign-in unavailable right now. You can dive in as Guest or use Email.',
+          type: AppToastType.error,
         );
       }
       return false;
-    } on FirebaseAuthException catch (e) {
+    } on FirebaseAuthException {
       try {
         await googleSignIn.signOut();
       } catch (_) {}
       if (context.mounted) {
-        showTosty(
+        AppToast.show(
           context,
-          'Authentication error: ${e.code}',
-          type: TostyType.error,
+          'Could not verify Google account. Try Email or Guest mode.',
+          type: AppToastType.error,
         );
       }
       return false;
-    } catch (e) {
+    } catch (_) {
       try {
         await googleSignIn.signOut();
       } catch (_) {}
-      if (kDebugMode) {
-        debugPrint('GoogleAuthService.signInWithGoogle error: $e');
-      }
       if (context.mounted) {
-        showTosty(context, 'Sign-in failed: $e', type: TostyType.error);
+        AppToast.show(
+          context,
+          'Sign-in interrupted. Please check your connection or dive in as Guest.',
+          type: AppToastType.error,
+        );
       }
       return false;
     }

@@ -133,6 +133,22 @@ class OfflineSubmissionQueue {
 
   static Future<void> enqueue(PendingWaveSubmission item) async {
     final all = await loadAll();
+    for (final existing in all) {
+      final isEvicted =
+          existing.idempotencyKey == item.idempotencyKey ||
+          existing.questDate == item.questDate;
+      if (isEvicted &&
+          !kIsWeb &&
+          existing.localMediaPath != null &&
+          existing.localMediaPath != item.localMediaPath) {
+        try {
+          final f = File(existing.localMediaPath!);
+          if (await f.exists()) {
+            await f.delete();
+          }
+        } catch (_) {}
+      }
+    }
     all.removeWhere(
       (e) =>
           e.idempotencyKey == item.idempotencyKey ||

@@ -42,6 +42,9 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.80,
+          ),
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
           decoration: BoxDecoration(
@@ -138,8 +141,9 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ),
                     onPressed: () {
+                      final nav = Navigator.of(context);
                       Navigator.pop(ctx);
-                      Navigator.of(context).push(
+                      nav.push(
                         MaterialPageRoute(
                           builder: (_) => const OceanSanctuaryScreen(),
                         ),
@@ -226,57 +230,65 @@ class Header extends StatelessWidget implements PreferredSizeWidget {
         Padding(
           padding: const EdgeInsets.only(right: 14),
           child: Center(
-            child: Material(
-              color: Colors.white.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(22),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(22),
-                onTap: () => _showProgressSheet(context),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.50,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(22),
+                  child: InkWell(
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
+                    onTap: () => _showProgressSheet(context),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.14),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const FishCoinIcon(size: 16, color: Colors.amber),
+                          const SizedBox(width: 5),
+                          Text(
+                            '$coins',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          Container(
+                            width: 1,
+                            height: 13,
+                            margin: const EdgeInsets.symmetric(horizontal: 8),
+                            color: Colors.white24,
+                          ),
+                          const Icon(
+                            Icons.local_fire_department_rounded,
+                            color: AppTheme.whaleLight,
+                            size: 17,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '$streak',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const FishCoinIcon(size: 16, color: Colors.amber),
-                      const SizedBox(width: 5),
-                      Text(
-                        '$coins',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      Container(
-                        width: 1,
-                        height: 13,
-                        margin: const EdgeInsets.symmetric(horizontal: 8),
-                        color: Colors.white24,
-                      ),
-                      const Icon(
-                        Icons.local_fire_department_rounded,
-                        color: AppTheme.whaleLight,
-                        size: 17,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '$streak',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -312,22 +324,28 @@ class _StatSheetCard extends StatelessWidget {
         children: [
           iconWidget,
           const SizedBox(height: 6),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           const SizedBox(height: 3),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppTheme.textMuted,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppTheme.textMuted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

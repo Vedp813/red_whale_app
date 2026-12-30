@@ -38,6 +38,11 @@ class EmailAuthResult {
 }
 
 class ApiService {
+  /// Optional base URL override used by live full-stack E2E integration tests.
+  static String? debugBaseUrlOverride;
+
+  static String get _apiBase => debugBaseUrlOverride ?? baseUrl;
+
   /// Attaches verified IANA timezone + UTC offset headers so quests unlock at 12:00 AM local midnight.
   static Map<String, String> buildHeaders({
     String? idToken,
@@ -69,7 +74,7 @@ class ApiService {
     String idToken, {
     Map<String, dynamic>? guestMerge,
   }) async {
-    final uri = Uri.parse('$baseUrl/auth/login');
+    final uri = Uri.parse('$_apiBase/auth/login');
     final bodyPayload = guestMerge != null
         ? jsonEncode({'guest_merge': guestMerge})
         : null;
@@ -94,7 +99,7 @@ class ApiService {
     String? displayName,
     Map<String, dynamic>? guestMerge,
   }) async {
-    final uri = Uri.parse('$baseUrl/auth/email/register');
+    final uri = Uri.parse('$_apiBase/auth/email/register');
     final res = await http
         .post(
           uri,
@@ -122,7 +127,7 @@ class ApiService {
     required String password,
     Map<String, dynamic>? guestMerge,
   }) async {
-    final uri = Uri.parse('$baseUrl/auth/email/login');
+    final uri = Uri.parse('$_apiBase/auth/email/login');
     final res = await http
         .post(
           uri,
@@ -146,7 +151,7 @@ class ApiService {
   static Future<TaskModel> fetchTodayQuest({String? idToken}) async {
     final iana = TimezoneHelper.resolveCanonicalIanaTimezone();
     final uri = Uri.parse(
-      '$baseUrl/task/today?tz=${Uri.encodeQueryComponent(iana)}',
+      '$_apiBase/task/today?tz=${Uri.encodeQueryComponent(iana)}',
     );
     final res = await http
         .get(uri, headers: buildHeaders(idToken: idToken))
@@ -164,7 +169,7 @@ class ApiService {
     required Uint8List sanitizedBytes,
     required String mimeType,
   }) async {
-    final presignUri = Uri.parse('$baseUrl/media/upload-url');
+    final presignUri = Uri.parse('$_apiBase/media/upload-url');
     final presignRes = await http
         .post(
           presignUri,
@@ -212,7 +217,7 @@ class ApiService {
     String? overrideIanaTz,
     int? overrideOffsetMinutes,
   }) async {
-    final uri = Uri.parse('$baseUrl/submit/task');
+    final uri = Uri.parse('$_apiBase/submit/task');
     final res = await http
         .post(
           uri,
@@ -254,7 +259,7 @@ class ApiService {
       queryParams['cursor'] = cursor;
     }
     final uri = Uri.parse(
-      '$baseUrl/submit/history',
+      '$_apiBase/submit/history',
     ).replace(queryParameters: queryParams);
     final res = await http
         .get(uri, headers: buildHeaders(idToken: idToken))
@@ -268,7 +273,7 @@ class ApiService {
 
   /// Fetches Global Wave Pulse (collective count + 3 moderated anonymous reflections).
   static Future<GlobalWavePulseModel> fetchWavePulse({String? idToken}) async {
-    final uri = Uri.parse('$baseUrl/wave/pulse');
+    final uri = Uri.parse('$_apiBase/wave/pulse');
     final res = await http
         .get(uri, headers: buildHeaders(idToken: idToken))
         .timeout(const Duration(seconds: 15));
@@ -281,7 +286,7 @@ class ApiService {
     String reflectionId, {
     String? idToken,
   }) async {
-    final uri = Uri.parse('$baseUrl/wave/ripple/$reflectionId');
+    final uri = Uri.parse('$_apiBase/wave/ripple/$reflectionId');
     final res = await http
         .post(uri, headers: buildHeaders(idToken: idToken))
         .timeout(const Duration(seconds: 10));
@@ -296,7 +301,7 @@ class ApiService {
     String reflectionId, {
     String? idToken,
   }) async {
-    final uri = Uri.parse('$baseUrl/wave/report/$reflectionId');
+    final uri = Uri.parse('$_apiBase/wave/report/$reflectionId');
     final res = await http
         .post(
           uri,
@@ -312,7 +317,7 @@ class ApiService {
     required String itemType,
     required String itemId,
   }) async {
-    final uri = Uri.parse('$baseUrl/sanctuary/unlock');
+    final uri = Uri.parse('$_apiBase/sanctuary/unlock');
     final res = await http
         .post(
           uri,
@@ -331,7 +336,7 @@ class ApiService {
     required String itemType,
     String? itemId,
   }) async {
-    final uri = Uri.parse('$baseUrl/sanctuary/equip');
+    final uri = Uri.parse('$_apiBase/sanctuary/equip');
     final res = await http
         .post(
           uri,
@@ -346,7 +351,7 @@ class ApiService {
   }
 
   static Future<void> deleteAccount(String idToken) async {
-    final uri = Uri.parse('$baseUrl/auth/account');
+    final uri = Uri.parse('$_apiBase/auth/account');
     final res = await http
         .delete(uri, headers: buildHeaders(idToken: idToken))
         .timeout(apiTimeout);

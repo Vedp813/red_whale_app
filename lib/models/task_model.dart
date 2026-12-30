@@ -25,12 +25,22 @@ class TaskModel {
         ? rawCount
         : (rawCount is num ? rawCount.toInt() : int.tryParse('$rawCount') ?? 0);
 
+    final seeds = <String>[];
+    final rawSeeds = json['seed_reflections'];
+    if (rawSeeds is List) {
+      for (final s in rawSeeds) {
+        final txt = s?.toString().trim() ?? '';
+        if (txt.isNotEmpty) seeds.add(txt);
+      }
+    }
+
     return TaskModel(
       taskId: parsedId,
       questDate: (json['quest_date'] ?? '').toString(),
       task: (json['task'] ?? '').toString(),
       gentleTask: (json['gentle_task'] ?? '').toString(),
       globalWaveCount: parsedCount,
+      seedReflections: seeds,
     );
   }
 
@@ -40,6 +50,7 @@ class TaskModel {
     'task': task,
     'gentle_task': gentleTask,
     'global_wave_count': globalWaveCount,
+    'seed_reflections': seedReflections,
   };
 }
 
@@ -98,9 +109,7 @@ class GlobalWavePulseModel {
     if (rawList is List) {
       for (final e in rawList) {
         if (e is Map) {
-          items.add(
-            WaveReflectionItem.fromJson(Map<String, dynamic>.from(e)),
-          );
+          items.add(WaveReflectionItem.fromJson(Map<String, dynamic>.from(e)));
         }
       }
     }
@@ -132,6 +141,19 @@ class TaskSubmissionItem {
     this.localDate,
     this.pendingOfflineSync = false,
   });
+
+  TaskSubmissionItem copyWith({bool? pendingOfflineSync}) {
+    return TaskSubmissionItem(
+      taskId: taskId,
+      task: task,
+      details: details,
+      usedGentleSwap: usedGentleSwap,
+      hasImage: hasImage,
+      imageUrl: imageUrl,
+      localDate: localDate,
+      pendingOfflineSync: pendingOfflineSync ?? this.pendingOfflineSync,
+    );
+  }
 
   factory TaskSubmissionItem.fromJson(Map<String, dynamic> json) {
     final rawId = json['task_id'];
@@ -168,6 +190,8 @@ class TaskHistoryResponse {
   final String curGentleTask;
   final String curTaskStatus;
   final String? curTaskLocalDate;
+  final int totalCompleted;
+  final int? explicitTotalCompleted;
   final List<TaskSubmissionItem> submissions;
   final String? nextCursor;
   final bool hasMore;
@@ -178,10 +202,13 @@ class TaskHistoryResponse {
     this.curGentleTask = '',
     required this.curTaskStatus,
     this.curTaskLocalDate,
+    int? totalCompleted,
+    this.explicitTotalCompleted,
     required this.submissions,
     this.nextCursor,
     this.hasMore = false,
-  });
+  }) : totalCompleted =
+           explicitTotalCompleted ?? totalCompleted ?? submissions.length;
 
   factory TaskHistoryResponse.fromJson(Map<String, dynamic> json) {
     final rawId = json['cur_task_id'];
@@ -199,12 +226,24 @@ class TaskHistoryResponse {
         }
       }
     }
+    final rawTotal = json['total_completed'];
+    final int? explicitTotal = rawTotal is int
+        ? rawTotal
+        : (rawTotal is num
+              ? rawTotal.toInt()
+              : (rawTotal != null ? int.tryParse('$rawTotal') : null));
+    final resolvedTotal = explicitTotal != null
+        ? (explicitTotal < items.length ? items.length : explicitTotal)
+        : items.length;
+
     return TaskHistoryResponse(
       curTaskId: parsedId,
       curTask: (json['cur_task'] ?? '').toString(),
       curGentleTask: (json['cur_gentle_task'] ?? '').toString(),
       curTaskStatus: (json['cur_task_status'] ?? 'NOT_DONE').toString(),
       curTaskLocalDate: json['cur_task_local_date']?.toString(),
+      totalCompleted: resolvedTotal,
+      explicitTotalCompleted: explicitTotal,
       submissions: items,
       nextCursor: json['next_cursor']?.toString(),
       hasMore: json['has_more'] == true,

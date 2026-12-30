@@ -23,9 +23,9 @@ class SanitizedMediaPayload {
 }
 
 /// Runs inside a background `Isolate` so UI frames stay rock-solid at 60/120fps!
-/// Validates image magic bytes, enforces `<= 5 MB` upload cap, and losslessly strips
+/// Validates image magic bytes & container structure, enforces `<= 5 MB` upload cap, and losslessly strips
 /// ALL EXIF GPS coordinates (`APP1 Exif`), XMP, IPTC, camera serial numbers, and comments
-/// on-device before a single byte is queued or uploaded to Cloudflare R2 / backend.
+/// across JPEG, PNG, and both simple (`VP8 `/`VP8L`) & extended (`VP8X`) WebP streams.
 class MediaCompressor {
   static const int maxUploadBytes = 5 * 1024 * 1024; // 5 MB
 
@@ -57,11 +57,11 @@ class MediaCompressor {
 
     // JPEG magic bytes: FF D8 FF
     if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) {
-      final clean = _stripJpegMetadata(data);
+      final result = _stripJpegMetadata(data);
       return SanitizedMediaPayload(
-        bytes: clean,
+        bytes: result.$1,
         mimeType: 'image/jpeg',
-        strippedMetadata: clean.lengthInBytes != data.lengthInBytes,
+        strippedMetadata: result.$2,
       );
     }
 
@@ -74,11 +74,11 @@ class MediaCompressor {
         data[5] == 0x0A &&
         data[6] == 0x1A &&
         data[7] == 0x0A) {
-      final clean = _stripPngMetadata(data);
+      final result = _stripPngMetadata(data);
       return SanitizedMediaPayload(
-        bytes: clean,
+        bytes: result.$1,
         mimeType: 'image/png',
-        strippedMetadata: clean.lengthInBytes != data.lengthInBytes,
+        strippedMetadata: result.$2,
       );
     }
 
@@ -91,11 +91,11 @@ class MediaCompressor {
         data[9] == 0x45 &&
         data[10] == 0x42 &&
         data[11] == 0x50) {
-      final clean = _stripWebpMetadata(data);
+      final result = _stripWebpMetadata(data);
       return SanitizedMediaPayload(
-        bytes: clean,
+        bytes: result.$1,
         mimeType: 'image/webp',
-        strippedMetadata: clean.lengthInBytes != data.lengthInBytes,
+        strippedMetadata: result.$2,
       );
     }
 
@@ -104,27 +104,40 @@ class MediaCompressor {
     );
   }
 
-  static Uint8List _stripJpegMetadata(Uint8List data) {
+  static (Uint8List, bool) _stripJpegMetadata(Uint8List data) {
     final out = BytesBuilder(copy: false);
     out.addByte(0xFF);
     out.addByte(0xD8);
 
     int pos = 2;
     final int n = data.length;
+    bool sawPayloadSegment = false;
+    bool stripped = false;
 
     while (pos < n) {
       if (data[pos] != 0xFF) {
-        out.add(Uint8List.sublistView(data, pos));
-        break;
+        throw const MediaCompressionException(
+          'Malformed JPEG stream before SOS marker.',
+        );
       }
 
       while (pos < n && data[pos] == 0xFF) {
         pos++;
       }
-      if (pos >= n) break;
+      if (pos >= n) {
+        throw const MediaCompressionException(
+          'Truncated JPEG marker at end of file.',
+        );
+      }
 
       final int marker = data[pos];
       pos++;
+
+      if (marker == 0x00) {
+        throw const MediaCompressionException(
+          'Malformed JPEG byte-stuffing outside entropy scan.',
+        );
+      }
 
       if (marker == 0xD9) {
         out.addByte(0xFF);
@@ -148,8 +161,8 @@ class MediaCompressor {
       final segmentSlice = Uint8List.sublistView(data, pos, pos + segLen);
       pos += segLen;
 
-      // Start of Scan (0xDA): entropy-coded image pixels until EOI — zero EXIF headers follow
       if (marker == 0xDA) {
+        sawPayloadSegment = true;
         out.addByte(0xFF);
         out.addByte(0xDA);
         out.add(segmentSlice);
@@ -159,32 +172,45 @@ class MediaCompressor {
         break;
       }
 
-      // Strip APP1 (Exif GPS / XMP), APP12, APP13 (IPTC), APP14, and COM (comments)
       if (marker == 0xE1 ||
           marker == 0xEC ||
           marker == 0xED ||
           marker == 0xEE ||
           marker == 0xFE) {
+        stripped = true;
         continue;
       }
 
+      sawPayloadSegment = true;
       out.addByte(0xFF);
       out.addByte(marker);
       out.add(segmentSlice);
     }
 
-    return out.takeBytes();
+    final cleanBytes = out.takeBytes();
+    if (!sawPayloadSegment || cleanBytes.lengthInBytes < 12) {
+      throw const MediaCompressionException(
+        'Truncated or empty JPEG image payload.',
+      );
+    }
+    return (
+      cleanBytes,
+      stripped || cleanBytes.lengthInBytes != data.lengthInBytes,
+    );
   }
 
-  static Uint8List _stripPngMetadata(Uint8List data) {
+  static (Uint8List, bool) _stripPngMetadata(Uint8List data) {
     final out = BytesBuilder(copy: false);
     out.add(Uint8List.sublistView(data, 0, 8));
 
     int pos = 8;
     final int n = data.length;
     final bd = ByteData.sublistView(data);
+    bool sawIhdr = false;
+    bool sawIend = false;
+    bool stripped = false;
 
-    while (pos + 8 <= n) {
+    while (pos + 12 <= n) {
       final int length = bd.getUint32(pos, Endian.big);
       final String type = String.fromCharCodes(
         Uint8List.sublistView(data, pos + 4, pos + 8),
@@ -194,74 +220,130 @@ class MediaCompressor {
         throw const MediaCompressionException('Malformed PNG chunk.');
       }
 
+      if (!sawIhdr) {
+        if (type != 'IHDR' || length != 13) {
+          throw const MediaCompressionException(
+            'Malformed PNG: missing leading IHDR chunk.',
+          );
+        }
+        sawIhdr = true;
+      }
+
       const strippedChunks = {'eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME'};
-      if (!strippedChunks.contains(type)) {
+      if (strippedChunks.contains(type)) {
+        stripped = true;
+      } else {
         out.add(Uint8List.sublistView(data, pos, chunkEnd));
       }
 
       pos = chunkEnd;
-      if (type == 'IEND') break;
+      if (type == 'IEND') {
+        sawIend = true;
+        break;
+      }
     }
 
-    return out.takeBytes();
+    final cleanBytes = out.takeBytes();
+    if (!sawIhdr || !sawIend || cleanBytes.lengthInBytes < 20) {
+      throw const MediaCompressionException('Truncated or malformed PNG file.');
+    }
+    return (cleanBytes, stripped);
   }
 
-  static Uint8List _stripWebpMetadata(Uint8List data) {
-    if (data.length < 16) return data;
-    final firstFourcc = String.fromCharCodes(
-      Uint8List.sublistView(data, 12, 16),
-    );
-    if (firstFourcc != 'VP8X') return data;
+  static (Uint8List, bool) _stripWebpMetadata(Uint8List data) {
+    if (data.length < 20) {
+      throw const MediaCompressionException('Truncated WebP container.');
+    }
 
     final chunks = BytesBuilder(copy: false);
     final bd = ByteData.sublistView(data);
     int pos = 12;
     final int n = data.length;
+    bool sawImageBitstream = false;
+    bool stripped = false;
 
-    while (pos + 8 <= n) {
+    while (pos < n) {
+      if (pos + 8 > n) {
+        throw const MediaCompressionException(
+          'Truncated WebP RIFF chunk header.',
+        );
+      }
       final fourcc = String.fromCharCodes(
         Uint8List.sublistView(data, pos, pos + 4),
       );
       final int size = bd.getUint32(pos + 4, Endian.little);
       final int padded = size + (size & 1);
+      final int dataEnd = pos + 8 + size;
       final int endPos = pos + 8 + padded;
-      if (endPos > n) break;
+
+      if (dataEnd > n) {
+        throw const MediaCompressionException(
+          'Malformed WebP chunk length exceeds file bounds.',
+        );
+      }
+      final int actualEnd = endPos <= n ? endPos : dataEnd;
 
       if (fourcc == 'EXIF' || fourcc == 'XMP ') {
-        pos = endPos;
+        stripped = true;
+        pos = actualEnd;
         continue;
       }
 
-      if (fourcc == 'VP8X' && size >= 10) {
+      if (fourcc == 'VP8X') {
+        if (size != 10) {
+          throw const MediaCompressionException(
+            'Malformed WebP VP8X header chunk length.',
+          );
+        }
         final vp8xCopy = Uint8List.fromList(
-          Uint8List.sublistView(data, pos, endPos),
+          Uint8List.sublistView(data, pos, pos + 18),
         );
+        if ((vp8xCopy[8] & (0x08 | 0x04)) != 0) {
+          stripped = true;
+        }
         // Clear EXIF (0x08) and XMP (0x04) flags in VP8X feature byte
         vp8xCopy[8] = vp8xCopy[8] & ~(0x08 | 0x04);
         chunks.add(vp8xCopy);
       } else {
-        chunks.add(Uint8List.sublistView(data, pos, endPos));
+        if (fourcc == 'VP8 ' || fourcc == 'VP8L') {
+          if (size == 0) {
+            throw const MediaCompressionException('Empty WebP image frame.');
+          }
+          sawImageBitstream = true;
+        }
+        chunks.add(Uint8List.sublistView(data, pos, pos + 8 + size));
+        if (size & 1 == 1) {
+          chunks.addByte(0);
+        }
       }
-      pos = endPos;
+      pos = actualEnd;
+    }
+
+    if (!sawImageBitstream) {
+      throw const MediaCompressionException(
+        'Malformed WebP: missing VP8/VP8L image bitstream.',
+      );
     }
 
     final chunkBytes = chunks.takeBytes();
     final header = ByteData(12);
-    // "RIFF"
-    header.setUint8(0, 0x52);
-    header.setUint8(1, 0x49);
-    header.setUint8(2, 0x46);
-    header.setUint8(3, 0x46);
+    header.setUint8(0, 0x52); // R
+    header.setUint8(1, 0x49); // I
+    header.setUint8(2, 0x46); // F
+    header.setUint8(3, 0x46); // F
     header.setUint32(4, 4 + chunkBytes.length, Endian.little);
-    // "WEBP"
-    header.setUint8(8, 0x57);
-    header.setUint8(9, 0x45);
-    header.setUint8(10, 0x42);
-    header.setUint8(11, 0x50);
+    header.setUint8(8, 0x57); // W
+    header.setUint8(9, 0x45); // E
+    header.setUint8(10, 0x42); // B
+    header.setUint8(11, 0x50); // P
 
     final out = BytesBuilder(copy: false);
     out.add(header.buffer.asUint8List());
     out.add(chunkBytes);
-    return out.takeBytes();
+    final finalBytes = out.takeBytes();
+    return (
+      finalBytes,
+      stripped || finalBytes.lengthInBytes != data.lengthInBytes,
+    );
   }
 }

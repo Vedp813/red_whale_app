@@ -176,15 +176,16 @@ class _PolaroidPostcardModalState extends State<_PolaroidPostcardModal> {
                 color: Colors.black.withValues(alpha: 0.22),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   _FormatChip(
                     label: '1:1 Postcard',
                     selected: !_isStoryFormat,
                     onTap: () => setState(() => _isStoryFormat = false),
                   ),
-                  const SizedBox(width: 6),
                   _FormatChip(
                     label: '9:16 Story',
                     selected: _isStoryFormat,
@@ -195,19 +196,27 @@ class _PolaroidPostcardModalState extends State<_PolaroidPostcardModal> {
             ),
             const SizedBox(height: 16),
 
-            // Renderable Polaroid Canvas
+            // Renderable Polaroid Canvas (isolated at 1.0x print scale & exact aspect ratio)
             Center(
-              child: RepaintBoundary(
-                key: _boundaryKey,
-                child: _PolaroidCanvasCard(
-                  isStoryFormat: _isStoryFormat,
-                  palette: palette,
-                  questHeadline: widget.questHeadline,
-                  questDate: widget.questDate,
-                  streakDays: widget.streakDays,
-                  photoBytes: widget.photoBytes,
-                  reflectionNote: widget.reflectionNote,
-                  usedGentleSwap: widget.usedGentleSwap,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: RepaintBoundary(
+                  key: _boundaryKey,
+                  child: MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      textScaler: TextScaler.noScaling,
+                    ),
+                    child: _PolaroidCanvasCard(
+                      isStoryFormat: _isStoryFormat,
+                      palette: palette,
+                      questHeadline: widget.questHeadline,
+                      questDate: widget.questDate,
+                      streakDays: widget.streakDays,
+                      photoBytes: widget.photoBytes,
+                      reflectionNote: widget.reflectionNote,
+                      usedGentleSwap: widget.usedGentleSwap,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -319,6 +328,7 @@ class _PolaroidCanvasCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final double cardWidth = isStoryFormat ? 248 : 292;
     final double cardHeight = isStoryFormat ? 440 : 292;
+    final trimmedNote = reflectionNote?.trim();
 
     return Container(
       width: cardWidth,
@@ -398,7 +408,7 @@ class _PolaroidCanvasCard extends StatelessWidget {
                       ),
                       if (usedGentleSwap)
                         Positioned(
-                          top: 8,
+                          bottom: 8,
                           right: 8,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -438,12 +448,12 @@ class _PolaroidCanvasCard extends StatelessWidget {
                 ),
               ),
               if (isStoryFormat &&
-                  reflectionNote != null &&
-                  reflectionNote!.trim().isNotEmpty) ...[
+                  trimmedNote != null &&
+                  trimmedNote.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  '“${reflectionNote!.trim()}”',
-                  maxLines: 2,
+                  '“$trimmedNote”',
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Color(0xFF3E5C6D),
@@ -456,14 +466,19 @@ class _PolaroidCanvasCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    questDate,
-                    style: const TextStyle(
-                      color: Color(0xFF6B8290),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      questDate,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF6B8290),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 6),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

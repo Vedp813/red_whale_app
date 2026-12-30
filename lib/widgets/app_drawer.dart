@@ -170,6 +170,8 @@ class AppDrawer extends StatelessWidget {
   }
 
   Future<void> _confirmDeleteAccount(BuildContext context) async {
+    final hostContext =
+        Scaffold.maybeOf(context)?.context ?? Navigator.of(context).context;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -207,9 +209,9 @@ class AppDrawer extends StatelessWidget {
     try {
       await auth.deleteAccount();
     } catch (e) {
-      if (context.mounted) {
+      if (hostContext.mounted) {
         AppToast.show(
-          context,
+          hostContext,
           'Could not delete account: $e',
           type: AppToastType.error,
         );
@@ -343,8 +345,11 @@ class AppDrawer extends StatelessWidget {
                               label: 'Save Streak Forever',
                               highlightAccent: true,
                               onTap: () {
+                                final hostContext =
+                                    Scaffold.maybeOf(context)?.context ??
+                                    Navigator.of(context).context;
                                 Navigator.pop(context);
-                                _showSaveGuestProgressSheet(context);
+                                _showSaveGuestProgressSheet(hostContext);
                               },
                             ),
                             const SizedBox(height: 10),
@@ -353,8 +358,9 @@ class AppDrawer extends StatelessWidget {
                             icon: Icons.water_rounded,
                             label: 'Ocean Sanctuary',
                             onTap: () {
-                              Navigator.pop(context);
-                              Navigator.of(context).push(
+                              final nav = Navigator.of(context);
+                              nav.pop();
+                              nav.push(
                                 MaterialPageRoute(
                                   builder: (_) => const OceanSanctuaryScreen(),
                                 ),
@@ -366,8 +372,9 @@ class AppDrawer extends StatelessWidget {
                             icon: Icons.task_alt_rounded,
                             label: 'My Tasks',
                             onTap: () {
-                              Navigator.pop(context);
-                              Navigator.of(context).push(
+                              final nav = Navigator.of(context);
+                              nav.pop();
+                              nav.push(
                                 MaterialPageRoute(
                                   builder: (_) => const MyTasksScreen(),
                                 ),
@@ -379,8 +386,11 @@ class AppDrawer extends StatelessWidget {
                             icon: Icons.notifications_none_rounded,
                             label: 'Wave Reminders',
                             onTap: () {
+                              final hostContext =
+                                  Scaffold.maybeOf(context)?.context ??
+                                  Navigator.of(context).context;
                               Navigator.pop(context);
-                              _showRemindersSheet(context);
+                              _showRemindersSheet(hostContext);
                             },
                           ),
                           const SizedBox(height: 10),
@@ -388,8 +398,11 @@ class AppDrawer extends StatelessWidget {
                             icon: Icons.lightbulb_outline_rounded,
                             label: 'How It Works',
                             onTap: () {
+                              final hostContext =
+                                  Scaffold.maybeOf(context)?.context ??
+                                  Navigator.of(context).context;
                               Navigator.pop(context);
-                              _showHowItWorksSheet(context);
+                              _showHowItWorksSheet(hostContext);
                             },
                           ),
                         ],
@@ -417,36 +430,43 @@ class AppDrawer extends StatelessWidget {
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          if (!auth.isGuest)
-                            TextButton(
-                              onPressed: () => _confirmDeleteAccount(context),
-                              child: const Text(
-                                'Delete account',
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            if (!auth.isGuest)
+                              TextButton(
+                                onPressed: () =>
+                                    _confirmDeleteAccount(context),
+                                child: const Text(
+                                  'Delete account',
+                                  style: TextStyle(
+                                    color: AppTheme.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              )
+                            else
+                              const SizedBox(width: 8),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 10),
+                              child: Text(
+                                'Red Whale · v2.0',
                                 style: TextStyle(
-                                  color: AppTheme.textMuted,
-                                  fontSize: 12,
+                                  color: AppTheme.textMuted.withValues(
+                                    alpha: 0.72,
+                                  ),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              ),
-                            )
-                          else
-                            const SizedBox(width: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(right: 10),
-                            child: Text(
-                              'Red Whale · v2.0',
-                              style: TextStyle(
-                                color: AppTheme.textMuted.withValues(
-                                  alpha: 0.72,
-                                ),
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],

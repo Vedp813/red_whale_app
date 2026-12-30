@@ -8,13 +8,17 @@ enum AppToastType { success, error, info, plain }
 
 class AppToast {
   static OverlayEntry? _activeEntry;
+  static bool _activeEntryInserted = false;
 
   static void dismiss() {
-    if (_activeEntry != null) {
-      if (_activeEntry!.mounted) {
-        _activeEntry!.remove();
-      }
-      _activeEntry = null;
+    final entry = _activeEntry;
+    final wasInserted = _activeEntryInserted;
+    _activeEntry = null;
+    _activeEntryInserted = false;
+    if (entry != null && wasInserted) {
+      try {
+        entry.remove();
+      } catch (_) {}
     }
   }
 
@@ -27,7 +31,9 @@ class AppToast {
     ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
     dismiss();
 
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    final overlay =
+        Overlay.maybeOf(context, rootOverlay: true) ??
+        Navigator.maybeOf(context, rootNavigator: true)?.overlay;
     if (overlay == null) return;
 
     final Color background;
@@ -52,8 +58,10 @@ class AppToast {
         onExpired: () {
           if (_activeEntry == entry) {
             dismiss();
-          } else if (entry.mounted) {
-            entry.remove();
+          } else {
+            try {
+              entry.remove();
+            } catch (_) {}
           }
         },
         background: background,
@@ -64,6 +72,7 @@ class AppToast {
 
     _activeEntry = entry;
     overlay.insert(entry);
+    _activeEntryInserted = true;
   }
 }
 
@@ -108,45 +117,53 @@ class _ToastOverlayHostState extends State<_ToastOverlayHost> {
       bottom: 24 + bottomInset,
       left: 18,
       right: 18,
-      child: SafeArea(
-        top: false,
-        child: Material(
-          color: Colors.transparent,
-          child: Semantics(
-            liveRegion: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-              decoration: BoxDecoration(
-                color: widget.background,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black38,
-                    blurRadius: 14,
-                    offset: Offset(0, 6),
+      child: IgnorePointer(
+        ignoring: true,
+        child: SafeArea(
+          top: false,
+          child: Material(
+            color: Colors.transparent,
+            child: Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
+                ),
+                decoration: BoxDecoration(
+                  color: widget.background,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
                   ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(widget.leadingIcon, color: Colors.white, size: 19),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      widget.message,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppTheme.cardWhite,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        height: 1.3,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black38,
+                      blurRadius: 14,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(widget.leadingIcon, color: Colors.white, size: 19),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        widget.message,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppTheme.cardWhite,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

@@ -25,6 +25,7 @@ class WhaleAnimationCoordinator extends StatefulWidget {
 class _WhaleAnimationCoordinatorState extends State<WhaleAnimationCoordinator>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
+  late final CurvedAnimation _curvedAnimation;
   bool _reduceMotion = false;
 
   @override
@@ -35,6 +36,10 @@ class _WhaleAnimationCoordinatorState extends State<WhaleAnimationCoordinator>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
       value: 0.0,
+    );
+    _curvedAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutBack,
     );
     // Run a single smooth entrance settle — NEVER repeat infinitely while idle!
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -77,6 +82,7 @@ class _WhaleAnimationCoordinatorState extends State<WhaleAnimationCoordinator>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _curvedAnimation.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -88,12 +94,9 @@ class _WhaleAnimationCoordinatorState extends State<WhaleAnimationCoordinator>
         behavior: HitTestBehavior.translucent,
         onTap: triggerPlayfulBounceOnTap,
         child: AnimatedBuilder(
-          animation: CurvedAnimation(
-            parent: _controller,
-            curve: Curves.easeOutBack,
-          ),
+          animation: _curvedAnimation,
           builder: (_, child) => Transform.translate(
-            offset: Offset(0, (1.0 - _controller.value) * 16.0),
+            offset: Offset(0, (1.0 - _curvedAnimation.value) * 16.0),
             child: child,
           ),
           child: widget.child,
@@ -183,15 +186,11 @@ class _RedWhaleVectorPainter extends CustomPainter {
     // Main rounded whale silhouette + tail fluke
     final body = Path()
       ..moveTo(w * 0.34, h * 0.65)
-      // Tail peduncle curving up left
       ..quadraticBezierTo(w * 0.22, h * 0.64, w * 0.18, h * 0.53)
-      // Left tail fluke
       ..quadraticBezierTo(w * 0.07, h * 0.51, w * 0.06, h * 0.44)
       ..quadraticBezierTo(w * 0.14, h * 0.43, w * 0.19, h * 0.47)
-      // Right tail fluke
       ..quadraticBezierTo(w * 0.24, h * 0.41, w * 0.31, h * 0.42)
       ..quadraticBezierTo(w * 0.30, h * 0.50, w * 0.24, h * 0.53)
-      // Smooth arch up to cheerful round head
       ..quadraticBezierTo(w * 0.28, h * 0.60, w * 0.37, h * 0.50)
       ..cubicTo(w * 0.46, h * 0.31, w * 0.78, h * 0.29, w * 0.88, h * 0.47)
       ..quadraticBezierTo(w * 0.94, h * 0.59, w * 0.87, h * 0.66)
@@ -268,7 +267,6 @@ class _RedWhaleVectorPainter extends CustomPainter {
         sleepEyePaint,
       );
 
-      // Gentle sleeping smile
       canvas.drawArc(
         Rect.fromCenter(
           center: Offset(w * 0.70, h * 0.54),
@@ -281,7 +279,6 @@ class _RedWhaleVectorPainter extends CustomPainter {
         sleepEyePaint,
       );
 
-      // Peaceful moonlit Zzz bubbles
       final zPaint = Paint()
         ..color = const Color(0xFFB3E5FC).withValues(alpha: 0.82)
         ..style = PaintingStyle.stroke
@@ -291,7 +288,6 @@ class _RedWhaleVectorPainter extends CustomPainter {
       _drawZ(canvas, Offset(w * 0.77, h * 0.23), w * 0.055, zPaint);
       _drawZ(canvas, Offset(w * 0.85, h * 0.14), w * 0.075, zPaint);
     } else {
-      // Awake expressive eyes with specular catchlight
       final leftEye = Rect.fromCenter(
         center: Offset(w * 0.58, h * 0.51),
         width: w * 0.042,
@@ -309,7 +305,6 @@ class _RedWhaleVectorPainter extends CustomPainter {
       canvas.drawCircle(Offset(w * 0.576, h * 0.495), w * 0.011, catchlight);
       canvas.drawCircle(Offset(w * 0.816, h * 0.495), w * 0.011, catchlight);
 
-      // Rosy cheeks
       final blushPaint = Paint()
         ..color = const Color(0xFFFF8A9B).withValues(alpha: 0.45);
       canvas.drawOval(
@@ -329,7 +324,6 @@ class _RedWhaleVectorPainter extends CustomPainter {
         blushPaint,
       );
 
-      // Happy open grin
       final smile = Path()
         ..moveTo(w * 0.66, h * 0.53)
         ..quadraticBezierTo(w * 0.70, h * 0.59, w * 0.74, h * 0.53)
@@ -477,7 +471,6 @@ class _ReefCompanionPainter extends CustomPainter {
       return;
     }
 
-    // Playful Sea Otter
     final bodyPaint = Paint()..color = const Color(0xFFA1684A);
     final muzzlePaint = Paint()..color = const Color(0xFFE6C6B0);
     canvas.drawRRect(
@@ -545,13 +538,9 @@ class _GoogleGPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.butt;
 
-    // Red top
     canvas.drawArc(rect, -2.45, 1.72, false, arcPaint(const Color(0xFFEA4335)));
-    // Yellow left
     canvas.drawArc(rect, 2.35, 1.48, false, arcPaint(const Color(0xFFFBBC05)));
-    // Green bottom
     canvas.drawArc(rect, 0.75, 1.62, false, arcPaint(const Color(0xFF34A853)));
-    // Blue right + crossbar
     canvas.drawArc(rect, -0.15, 0.92, false, arcPaint(const Color(0xFF4285F4)));
     canvas.drawLine(
       Offset(size.width * 0.50, size.height * 0.50),

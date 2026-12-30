@@ -33,14 +33,18 @@ class NotificationService {
       }
 
       const androidInit = AndroidInitializationSettings('ic_stat_whale');
-      const iosInit = DarwinInitializationSettings(
+      const darwinInit = DarwinInitializationSettings(
         requestAlertPermission: false,
         requestBadgePermission: false,
         requestSoundPermission: false,
       );
 
       await _plugin.initialize(
-        const InitializationSettings(android: androidInit, iOS: iosInit),
+        const InitializationSettings(
+          android: androidInit,
+          iOS: darwinInit,
+          macOS: darwinInit,
+        ),
       );
       _initialized = true;
     } catch (e) {
@@ -76,6 +80,18 @@ class NotificationService {
           >();
       if (iosImpl != null) {
         final granted = await iosImpl.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        return granted ?? false;
+      }
+      final macImpl = _plugin
+          .resolvePlatformSpecificImplementation<
+            MacOSFlutterLocalNotificationsPlugin
+          >();
+      if (macImpl != null) {
+        final granted = await macImpl.requestPermissions(
           alert: true,
           badge: true,
           sound: true,
@@ -188,6 +204,7 @@ class NotificationService {
           priority: Priority.defaultPriority,
         ),
         iOS: DarwinNotificationDetails(),
+        macOS: DarwinNotificationDetails(),
       );
 
       await _plugin.zonedSchedule(

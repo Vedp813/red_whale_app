@@ -51,6 +51,7 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
   bool _shareAnonymously = true;
   bool _submitting = false;
   late bool _completed;
+  bool _hydratedFromAuth = false;
   bool _justSubmittedNow = false;
   bool _queuedOffline = false;
 
@@ -74,6 +75,26 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
 
     if (_completed) {
       unawaited(_loadWavePulse());
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_hydratedFromAuth) {
+      _hydratedFromAuth = true;
+      final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
+      _rippledIds.addAll(auth.rippledReflectionIds);
+      _reportedIds.addAll(auth.reportedReflectionIds);
+      if (_completed) {
+        _usedGentleSwap = auth.todayUsedGentleSwap;
+        _gentleReason = auth.todayGentleReason;
+        final savedNote = auth.todayCompletedNote;
+        if (savedNote != null && savedNote.isNotEmpty) {
+          _noteCtrl.text = savedNote;
+        }
+        _sanitizedPhotoBytes = auth.todayCompletedPhotoBytes;
+      }
     }
   }
 
@@ -387,12 +408,13 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
         );
       }
 
+      final submittedIsoDate = quest.questDate.isNotEmpty
+          ? quest.questDate
+          : LocalQuestCatalog.formatIsoLocalDate(DateTime.now());
       final response = await ApiService.submitTaskV2(
         idToken: activeToken,
         idempotencyKey: idemKey,
-        questDate: quest.questDate.isNotEmpty
-            ? quest.questDate
-            : LocalQuestCatalog.formatIsoLocalDate(DateTime.now()),
+        questDate: submittedIsoDate,
         reflectionNote: note,
         usedGentleSwap: _usedGentleSwap,
         gentleReason: _gentleReason,
@@ -400,6 +422,14 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
         shareAnonymously: _shareAnonymously,
       );
 
+      auth.saveTodayCompletedMeta(
+        questDate: submittedIsoDate,
+        note: note,
+        usedGentleSwap: _usedGentleSwap,
+        gentleReason: _gentleReason,
+        shareAnonymously: _shareAnonymously,
+        photoBytes: _sanitizedPhotoBytes,
+      );
       auth.applyTaskSubmissionResult(response);
       HapticFeedback.heavyImpact();
       if (!mounted) return;
@@ -465,6 +495,7 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
     });
 
     final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
+    auth.markReflectionRippled(item.reflectionId);
     try {
       await ApiService.sendSilentRipple(
         item.reflectionId,
@@ -484,6 +515,7 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
       type: AppToastType.info,
     );
     final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
+    auth.markReflectionReported(item.reflectionId);
     try {
       await ApiService.reportReflection(
         item.reflectionId,
@@ -598,12 +630,14 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
                     children: [
                       FishCoinIcon(size: 15, color: Color(0xFFE67E22)),
                       SizedBox(width: 4),
-                      Text(
-                        '+1 Fish Coin',
-                        style: TextStyle(
-                          color: Color(0xFFE67E22),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                      Flexible(
+                        child: Text(
+                          '+1 Fish Coin',
+                          style: TextStyle(
+                            color: Color(0xFFE67E22),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ],
@@ -906,9 +940,11 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final screenSize = MediaQuery.sizeOf(context);
         final bool twoCol =
-            constraints.maxWidth > constraints.maxHeight ||
-            constraints.maxWidth >= 700;
+            constraints.maxWidth >= 640 &&
+            (screenSize.width > screenSize.height ||
+                constraints.maxWidth >= 720);
 
         if (twoCol) {
           return Scrollbar(
@@ -1171,61 +1207,70 @@ class _DailyTaskScreenState extends State<DailyTaskScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(12),
-                                      onTap: () => _handleSendRipple(item),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: rippled
-                                              ? AppTheme.whaleCrimson
-                                                    .withValues(alpha: 0.35)
-                                              : Colors.white.withValues(
-                                                  alpha: 0.08,
-                                                ),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () => _handleSendRipple(item),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
                                           ),
-                                        ),
-                                        child: Text(
-                                          '👋 Silent Ripple · ${item.ripplesCount}',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Semantics(
-                                      button: true,
-                                      label: 'Report reflection',
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(8),
-                                        onTap: () =>
-                                            _handleReportReflection(item),
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 4,
+                                          decoration: BoxDecoration(
+                                            color: rippled
+                                                ? AppTheme.whaleCrimson
+                                                      .withValues(alpha: 0.35)
+                                                : Colors.white.withValues(
+                                                    alpha: 0.08,
+                                                  ),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
                                           ),
                                           child: Text(
-                                            'Report',
-                                            style: TextStyle(
-                                              color: AppTheme.textMuted,
+                                            '👋 Silent Ripple · ${item.ripplesCount}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
                                               fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                      Semantics(
+                                        button: true,
+                                        label: 'Report reflection',
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                          onTap: () =>
+                                              _handleReportReflection(item),
+                                          child: const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 4,
+                                            ),
+                                            child: Text(
+                                              'Report',
+                                              style: TextStyle(
+                                                color: AppTheme.textMuted,
+                                                fontSize: 11.5,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -1423,12 +1468,15 @@ class _TopNavigationBar extends StatelessWidget {
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onBack,
-              child: const Padding(
-                padding: EdgeInsets.all(10),
-                child: Icon(
-                  Icons.arrow_back_rounded,
-                  color: Colors.white,
-                  size: 21,
+              child: const SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(
+                  child: Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                    size: 21,
+                  ),
                 ),
               ),
             ),

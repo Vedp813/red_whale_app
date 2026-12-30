@@ -33,7 +33,6 @@ class _HomeScreenState extends State<HomeScreen>
   late final AnimationController _surgeCtrl;
 
   int? _activePointerId;
-  DateTime? _pressStartedAt;
   int _lastHapticMilestone = 0;
   bool _isSurgingToPage = false;
   bool _isDrawerOpen = false;
@@ -167,7 +166,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     _activePointerId = event.pointer;
-    _pressStartedAt = DateTime.now();
     _lastHapticMilestone = 0;
     HapticFeedback.selectionClick();
 
@@ -186,12 +184,10 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
-    final heldMs = _pressStartedAt != null
-        ? DateTime.now().difference(_pressStartedAt!).inMilliseconds
-        : 0;
+    final bool wasShortTap = _chargeCtrl.value < (260.0 / 1400.0);
     _chargeCtrl.reverse();
 
-    if (heldMs < 260 && !_isDrawerOpen && mounted) {
+    if (wasShortTap && !_isDrawerOpen && mounted) {
       AppToast.show(
         context,
         'Press & hold the Red Whale for 1.4s to dive into today\'s quest!',
@@ -337,12 +333,13 @@ class _HomeScreenState extends State<HomeScreen>
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final bool isCompactLandscape =
-                      constraints.maxWidth > constraints.maxHeight ||
-                      constraints.maxHeight < 540;
-                  final double stageSize = isCompactLandscape ? 216.0 : 276.0;
-                  final double whaleArtSize = isCompactLandscape
-                      ? 124.0
-                      : 156.0;
+                      constraints.maxWidth >= 560 &&
+                      constraints.maxWidth > constraints.maxHeight;
+                  final bool isShortHeight = constraints.maxHeight < 540;
+                  final double stageSize =
+                      (isCompactLandscape || isShortHeight) ? 216.0 : 276.0;
+                  final double whaleArtSize =
+                      (isCompactLandscape || isShortHeight) ? 124.0 : 156.0;
 
                   final infoColumn = _buildGreetingAndStatus(
                     firstName: firstName,
@@ -391,19 +388,29 @@ class _HomeScreenState extends State<HomeScreen>
                     );
                   }
 
-                  return Padding(
+                  return SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 22,
                       vertical: 12,
                     ),
-                    child: Column(
-                      children: [
-                        infoColumn,
-                        const Spacer(),
-                        whaleStage,
-                        const Spacer(),
-                        footerAction,
-                      ],
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: (constraints.maxHeight - 24).clamp(
+                          0.0,
+                          double.infinity,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          infoColumn,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: whaleStage,
+                          ),
+                          footerAction,
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -516,14 +523,17 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                         const SizedBox(width: 7),
-                        Text(
-                          isCompletedToday
-                              ? 'All Set Today · Next Wave in $_formattedMidnightCountdown'
-                              : "Today's Mindful Wave Ready",
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                        Flexible(
+                          child: Text(
+                            isCompletedToday
+                                ? 'All Set Today · Next Wave in $_formattedMidnightCountdown'
+                                : "Today's Mindful Wave Ready",
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
@@ -544,6 +554,7 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       child: const Text(
                         '☁️ Queued to sync online',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 11.5,

@@ -16,6 +16,7 @@ import '../services/connectivity_helper.dart';
 import '../services/notification_service.dart';
 import '../services/offline_submission_queue.dart';
 import '../services/timezone_helper.dart';
+import '../theme/ocean_themes.dart';
 
 class AuthProviderSignIn extends ChangeNotifier {
   static const String _kEmailTokenKey = 'redwhale_email_jwt_v2';
@@ -24,6 +25,12 @@ class AuthProviderSignIn extends ChangeNotifier {
   static const String _kIsGuestKey = 'redwhale_is_guest_v2';
   static const String _kGuestStateKey = 'redwhale_guest_state_v2';
   static const String _kCachedQuestKey = 'redwhale_cached_today_quest_v2';
+
+  static const Map<String, int> _canonicalCompanionCosts = {
+    'sea_turtle': 15,
+    'manta_ray': 15,
+    'sea_otter': 15,
+  };
 
   final Duration _refreshBuffer = const Duration(minutes: 5);
   Timer? _refreshTimer;
@@ -87,6 +94,18 @@ class AuthProviderSignIn extends ChangeNotifier {
   String? _guestLastNote;
   bool _guestLastGentleSwap = false;
   String? _guestLastGentleReason;
+  bool _guestLastShareAnonymously = true;
+  String? _guestMergeIdempotencyKey;
+  Uint8List? _todayCompletedPhotoBytes;
+
+  final Set<String> _rippledReflectionIds = {};
+  Set<String> get rippledReflectionIds =>
+      Set.unmodifiable(_rippledReflectionIds);
+
+  final Set<String> _reportedReflectionIds = {};
+  Set<String> get reportedReflectionIds =>
+      Set.unmodifiable(_reportedReflectionIds);
+
   List<TaskSubmissionItem> _guestHistory = [];
   List<TaskSubmissionItem> get guestHistory => List.unmodifiable(_guestHistory);
 
@@ -101,6 +120,52 @@ class AuthProviderSignIn extends ChangeNotifier {
 
   bool get isAuthenticated => _idToken != null && _idToken!.isNotEmpty;
   bool get hasActiveSession => isAuthenticated || _isGuest;
+
+  bool get hasCompletedTodayMeta {
+    final todayIso = LocalQuestCatalog.formatIsoLocalDate(DateTime.now());
+    return _lastCompletedLocalDate == todayIso;
+  }
+
+  String? get todayCompletedNote =>
+      hasCompletedTodayMeta ? _guestLastNote : null;
+  bool get todayUsedGentleSwap =>
+      hasCompletedTodayMeta ? _guestLastGentleSwap : false;
+  String? get todayGentleReason =>
+      hasCompletedTodayMeta ? _guestLastGentleReason : null;
+  Uint8List? get todayCompletedPhotoBytes =>
+      hasCompletedTodayMeta ? _todayCompletedPhotoBytes : null;
+
+  void saveTodayCompletedMeta({
+    required String questDate,
+    required String note,
+    required bool usedGentleSwap,
+    String? gentleReason,
+    bool shareAnonymously = true,
+    Uint8List? photoBytes,
+  }) {
+    _lastCompletedLocalDate = questDate;
+    _guestLastNote = note;
+    _guestLastGentleSwap = usedGentleSwap;
+    _guestLastGentleReason = gentleReason;
+    _guestLastShareAnonymously = shareAnonymously;
+    _todayCompletedPhotoBytes = photoBytes;
+    unawaited(_persistLocalProfileSnapshot());
+  }
+
+  void markReflectionRippled(String reflectionId) {
+    _rippledReflectionIds.add(reflectionId);
+  }
+
+  void markReflectionReported(String reflectionId) {
+    _reportedReflectionIds.add(reflectionId);
+  }
+
+  /// Computes exact calendar-day difference in UTC to avoid 23h/25h DST truncation bugs.
+  static int _calendarDayDiff(DateTime later, DateTime earlier) {
+    final a = DateTime.utc(later.year, later.month, later.day);
+    final b = DateTime.utc(earlier.year, earlier.month, earlier.day);
+    return a.difference(b).inDays;
+  }
 
   /// Non-blocking post-frame bootstrap: eliminates the 37-frame cold-start main-thread stall!
   Future<void> bootstrap() async {
@@ -137,7 +202,6 @@ class AuthProviderSignIn extends ChangeNotifier {
         return;
       }
 
-      // Check Firebase session asynchronously off the critical first frame
       unawaited(_backgroundWarmupAndSync(bindFirebase: true));
     } catch (e) {
       if (kDebugMode) {
@@ -241,8 +305,9 @@ class AuthProviderSignIn extends ChangeNotifier {
   }
 
   void _rolloverGuestDailyState() {
-    final todayIso = LocalQuestCatalog.formatIsoLocalDate(DateTime.now());
-    _todayQuest = LocalQuestCatalog.questForLocalDate();
+    final now = DateTime.now();
+    final todayIso = LocalQuestCatalog.formatIsoLocalDate(now);
+    _todayQuest = LocalQuestCatalog.questForLocalDate(now);
     _curTaskId = _todayQuest.taskId;
 
     if (_lastCompletedLocalDate == todayIso) {
@@ -255,10 +320,7 @@ class AuthProviderSignIn extends ChangeNotifier {
         _lastCompletedLocalDate!.isNotEmpty) {
       final prev = DateTime.tryParse(_lastCompletedLocalDate!);
       if (prev != null) {
-        final now = DateTime.now();
-        final todayOnly = DateTime(now.year, now.month, now.day);
-        final prevOnly = DateTime(prev.year, prev.month, prev.day);
-        final diff = todayOnly.difference(prevOnly).inDays;
+        final diff = _calendarDayDiff(now, prev);
         if (diff > 2 || (diff == 2 && _buoyShields <= 0)) {
           _streak = 0;
         }
@@ -266,16 +328,20 @@ class AuthProviderSignIn extends ChangeNotifier {
     }
   }
 
-  /// Builds the optional `guest_merge` payload when a Guest converts to Google or Email Auth!
+  /// Builds the optional `guest_merge` payload with a unique UUIDv4 `idempotency_key`
+  /// and explicit `share_anonymously` consent when a Guest converts to Google or Email Auth.
   Map<String, dynamic>? buildPendingGuestMergePayload() {
     final todayIso = LocalQuestCatalog.formatIsoLocalDate(DateTime.now());
     if (!_isGuest || _lastCompletedLocalDate != todayIso) return null;
+    _guestMergeIdempotencyKey ??=
+        'guest-merge-${OfflineSubmissionQueue.generateIdempotencyUuid()}';
     return {
       'quest_date': todayIso,
       'reflection_note': _guestLastNote ?? '',
       'used_gentle_swap': _guestLastGentleSwap,
       'gentle_reason': _guestLastGentleReason,
-      'idempotency_key': 'guest-merge-$todayIso',
+      'share_anonymously': _guestLastShareAnonymously,
+      'idempotency_key': _guestMergeIdempotencyKey,
     };
   }
 
@@ -345,15 +411,24 @@ class AuthProviderSignIn extends ChangeNotifier {
           : null;
       final remote = await ApiService.fetchTodayQuest(idToken: token);
       if (remote.task.isNotEmpty) {
-        _todayQuest = remote;
-        _curTaskId = remote.taskId;
+        // Preserve local seedReflections if server response doesn't bundle them
+        final merged = remote.seedReflections.isNotEmpty
+            ? remote
+            : TaskModel(
+                taskId: remote.taskId,
+                questDate: remote.questDate,
+                task: remote.task,
+                gentleTask: remote.gentleTask,
+                globalWaveCount: remote.globalWaveCount,
+                seedReflections: _todayQuest.seedReflections,
+              );
+        _todayQuest = merged;
+        _curTaskId = merged.taskId;
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_kCachedQuestKey, jsonEncode(remote.toJson()));
+        await prefs.setString(_kCachedQuestKey, jsonEncode(merged.toJson()));
         notifyListeners();
       }
-    } catch (_) {
-      // Offline or cold backend: instant local catalog fallback keeps Dive 0ms!
-    }
+    } catch (_) {}
     return _todayQuest;
   }
 
@@ -366,8 +441,18 @@ class AuthProviderSignIn extends ChangeNotifier {
       );
       final todayIso = LocalQuestCatalog.formatIsoLocalDate(DateTime.now());
       if (decoded.questDate == todayIso && decoded.task.isNotEmpty) {
-        _todayQuest = decoded;
-        _curTaskId = decoded.taskId;
+        final localFallback = LocalQuestCatalog.questForLocalDate();
+        _todayQuest = decoded.seedReflections.isNotEmpty
+            ? decoded
+            : TaskModel(
+                taskId: decoded.taskId,
+                questDate: decoded.questDate,
+                task: decoded.task,
+                gentleTask: decoded.gentleTask,
+                globalWaveCount: decoded.globalWaveCount,
+                seedReflections: localFallback.seedReflections,
+              );
+        _curTaskId = _todayQuest.taskId;
       }
     } catch (_) {}
   }
@@ -411,13 +496,13 @@ class AuthProviderSignIn extends ChangeNotifier {
     required bool enqueueForServerSync,
   }) async {
     final now = DateTime.now();
-    final todayIso = quest.questDate.isNotEmpty
+    final questIso = quest.questDate.isNotEmpty
         ? quest.questDate
         : LocalQuestCatalog.formatIsoLocalDate(now);
-    final chosenText =
-        usedGentleSwap && quest.gentleTask.isNotEmpty
-            ? quest.gentleTask
-            : quest.task;
+    final questCalendarDate = DateTime.tryParse(questIso) ?? now;
+    final chosenText = usedGentleSwap && quest.gentleTask.isNotEmpty
+        ? quest.gentleTask
+        : quest.task;
 
     if (enqueueForServerSync) {
       String? savedPath;
@@ -433,7 +518,7 @@ class AuthProviderSignIn extends ChangeNotifier {
       await OfflineSubmissionQueue.enqueue(
         PendingWaveSubmission(
           idempotencyKey: idempotencyKey,
-          questDate: todayIso,
+          questDate: questIso,
           taskId: quest.taskId,
           taskText: chosenText,
           completedAtUtc: now.toUtc().toIso8601String(),
@@ -450,21 +535,19 @@ class AuthProviderSignIn extends ChangeNotifier {
       await _refreshPendingQueueCount();
     }
 
-    if (_lastCompletedLocalDate != todayIso) {
-      // Check Buoy Shield rescue if 1 day was missed in Guest mode
+    if (_lastCompletedLocalDate != questIso) {
       if (_lastCompletedLocalDate != null) {
         final prev = DateTime.tryParse(_lastCompletedLocalDate!);
         if (prev != null) {
-          final diff = DateTime(
-            now.year,
-            now.month,
-            now.day,
-          ).difference(DateTime(prev.year, prev.month, prev.day)).inDays;
+          final diff = _calendarDayDiff(questCalendarDate, prev);
           if (diff == 2 && _buoyShields > 0) {
             _buoyShields -= 1;
             _streak += 1;
-          } else if (diff <= 1) {
+          } else if (diff == 1) {
             _streak += 1;
+          } else if (diff <= 0) {
+            // Same or earlier date does not reset higher streak
+            if (_streak < 1) _streak = 1;
           } else {
             _streak = 1;
           }
@@ -478,13 +561,20 @@ class AuthProviderSignIn extends ChangeNotifier {
       _credits += 1;
     }
 
-    _curTaskStatus = 'DONE';
-    _lastCompletedLocalDate = todayIso;
+    final realTodayIso = LocalQuestCatalog.formatIsoLocalDate(now);
+    if (questIso == realTodayIso) {
+      _curTaskStatus = 'DONE';
+    }
+    _lastCompletedLocalDate = questIso;
     _guestLastNote = reflectionNote;
     _guestLastGentleSwap = usedGentleSwap;
     _guestLastGentleReason = gentleReason;
+    _guestLastShareAnonymously = shareAnonymously;
+    _todayCompletedPhotoBytes = sanitizedPhotoBytes;
+    _guestMergeIdempotencyKey =
+        'guest-merge-${OfflineSubmissionQueue.generateIdempotencyUuid()}';
 
-    _guestHistory.removeWhere((e) => e.localDate == todayIso);
+    _guestHistory.removeWhere((e) => e.localDate == questIso);
     _guestHistory.insert(
       0,
       TaskSubmissionItem(
@@ -494,14 +584,16 @@ class AuthProviderSignIn extends ChangeNotifier {
         usedGentleSwap: usedGentleSwap,
         hasImage:
             sanitizedPhotoBytes != null && sanitizedPhotoBytes.isNotEmpty,
-        localDate: todayIso,
+        localDate: questIso,
         pendingOfflineSync: enqueueForServerSync,
       ),
     );
 
-    _lastWavePulse = LocalQuestCatalog.fallbackWavePulse(now);
+    _lastWavePulse = LocalQuestCatalog.fallbackWavePulse(questCalendarDate);
     await _persistLocalProfileSnapshot();
-    unawaited(NotificationService.onDailyQuestCompletedToday());
+    if (questIso == realTodayIso) {
+      unawaited(NotificationService.onDailyQuestCompletedToday());
+    }
     notifyListeners();
 
     return {
@@ -509,7 +601,7 @@ class AuthProviderSignIn extends ChangeNotifier {
       'fish_coins': _credits,
       'cur_streak': _streak,
       'max_streak': _maxStreak,
-      'cur_task_status': 'DONE',
+      'cur_task_status': _curTaskStatus,
       'queued_offline': enqueueForServerSync,
     };
   }
@@ -527,6 +619,7 @@ class AuthProviderSignIn extends ChangeNotifier {
     final token = await getFreshIdToken() ?? _idToken;
     if (token == null || token.isEmpty) return;
 
+    bool modifiedHistory = false;
     for (final item in pending) {
       try {
         String? uploadedMediaKey;
@@ -559,19 +652,43 @@ class AuthProviderSignIn extends ChangeNotifier {
         await OfflineSubmissionQueue.removeByIdempotencyKey(
           item.idempotencyKey,
         );
+        _markLocalHistorySynced(item.questDate);
+        modifiedHistory = true;
       } on ApiException catch (e) {
-        // 400 already completed today -> safe to dequeue
-        if (e.statusCode == 400 || e.statusCode == 409) {
+        final lowerMsg = e.userMessage.toLowerCase();
+        final isAlreadyDoneOrExpired =
+            e.statusCode == 409 ||
+            (e.statusCode == 400 &&
+                (lowerMsg.contains('already completed') ||
+                    lowerMsg.contains('grace window has expired')));
+        if (isAlreadyDoneOrExpired) {
           await OfflineSubmissionQueue.removeByIdempotencyKey(
             item.idempotencyKey,
           );
+          _markLocalHistorySynced(item.questDate);
+          modifiedHistory = true;
+        } else {
+          // Never delete user's queued offline wave on transient or header validation errors!
+          break;
         }
       } catch (_) {
         break;
       }
     }
+    if (modifiedHistory) {
+      await _persistLocalProfileSnapshot();
+    }
     await _refreshPendingQueueCount();
     notifyListeners();
+  }
+
+  void _markLocalHistorySynced(String questDate) {
+    for (int i = 0; i < _guestHistory.length; i++) {
+      if (_guestHistory[i].localDate == questDate &&
+          _guestHistory[i].pendingOfflineSync) {
+        _guestHistory[i] = _guestHistory[i].copyWith(pendingOfflineSync: false);
+      }
+    }
   }
 
   Future<void> _refreshPendingQueueCount() async {
@@ -615,11 +732,14 @@ class AuthProviderSignIn extends ChangeNotifier {
       );
     }
 
-    _lastCompletedLocalDate = LocalQuestCatalog.formatIsoLocalDate(
-      DateTime.now(),
-    );
+    final respDate = response['quest_date']?.toString();
+    _lastCompletedLocalDate = (respDate != null && respDate.isNotEmpty)
+        ? respDate
+        : LocalQuestCatalog.formatIsoLocalDate(DateTime.now());
     unawaited(_persistLocalProfileSnapshot());
-    unawaited(NotificationService.onDailyQuestCompletedToday());
+    if (_curTaskStatus.toUpperCase() == 'DONE') {
+      unawaited(NotificationService.onDailyQuestCompletedToday());
+    }
     notifyListeners();
   }
 
@@ -642,31 +762,75 @@ class AuthProviderSignIn extends ChangeNotifier {
       return;
     }
 
-    // Local Guest Sanctuary support
-    if (_credits < cost) {
-      throw ApiException(400, '{"detail":"Need $cost Fish Coins to unlock."}');
-    }
+    // Local Guest Sanctuary support with strict canonical catalog cost & ownership validation
     if (itemType == 'buoy_shield') {
+      const canonicalCost = 5;
       if (_buoyShields >= 2) {
         throw const ApiException(
           400,
           '{"detail":"Maximum of 2 Streak Buoy Shields active."}',
         );
       }
-      _credits -= cost;
+      if (_credits < canonicalCost) {
+        throw const ApiException(
+          400,
+          '{"detail":"Need 5 Fish Coins to unlock."}',
+        );
+      }
+      _credits -= canonicalCost;
       _buoyShields += 1;
     } else if (itemType == 'theme') {
-      if (!_unlockedThemes.contains(itemId)) {
-        _credits -= cost;
-        _unlockedThemes = [..._unlockedThemes, itemId];
+      final matching = OceanThemes.catalog
+          .where((t) => t.id == itemId)
+          .toList();
+      if (matching.isEmpty) {
+        throw const ApiException(
+          404,
+          '{"detail":"Unknown Ocean Depth Theme."}',
+        );
       }
+      // Check already-unlocked BEFORE balance check (100% parity with backend sanctuary_service.py)
+      if (_unlockedThemes.contains(itemId)) {
+        _activeTheme = itemId;
+        await _persistLocalProfileSnapshot();
+        notifyListeners();
+        return;
+      }
+      final canonicalCost = matching.first.cost;
+      if (_credits < canonicalCost) {
+        throw ApiException(
+          400,
+          '{"detail":"Need $canonicalCost Fish Coins to unlock."}',
+        );
+      }
+      _credits -= canonicalCost;
+      _unlockedThemes = [..._unlockedThemes, itemId];
       _activeTheme = itemId;
     } else if (itemType == 'companion') {
-      if (!_unlockedCompanions.contains(itemId)) {
-        _credits -= cost;
-        _unlockedCompanions = [..._unlockedCompanions, itemId];
+      final canonicalCost = _canonicalCompanionCosts[itemId];
+      if (canonicalCost == null) {
+        throw const ApiException(404, '{"detail":"Unknown Reef Companion."}');
       }
+      if (_unlockedCompanions.contains(itemId)) {
+        _activeCompanion = itemId;
+        await _persistLocalProfileSnapshot();
+        notifyListeners();
+        return;
+      }
+      if (_credits < canonicalCost) {
+        throw ApiException(
+          400,
+          '{"detail":"Need $canonicalCost Fish Coins to unlock."}',
+        );
+      }
+      _credits -= canonicalCost;
+      _unlockedCompanions = [..._unlockedCompanions, itemId];
       _activeCompanion = itemId;
+    } else {
+      throw const ApiException(
+        400,
+        '{"detail":"Unsupported sanctuary item_type."}',
+      );
     }
     await _persistLocalProfileSnapshot();
     notifyListeners();
@@ -689,10 +853,18 @@ class AuthProviderSignIn extends ChangeNotifier {
       return;
     }
 
-    if (itemType == 'theme' && itemId != null && _unlockedThemes.contains(itemId)) {
+    if (itemType == 'theme' &&
+        itemId != null &&
+        _unlockedThemes.contains(itemId)) {
       _activeTheme = itemId;
     } else if (itemType == 'companion') {
-      _activeCompanion = (itemId == null || itemId == 'none') ? null : itemId;
+      if (itemId == null || itemId == 'none') {
+        _activeCompanion = null;
+      } else if (_unlockedCompanions.contains(itemId)) {
+        _activeCompanion = itemId;
+      } else {
+        return;
+      }
     }
     await _persistLocalProfileSnapshot();
     notifyListeners();
@@ -717,6 +889,8 @@ class AuthProviderSignIn extends ChangeNotifier {
           'guest_last_note': _guestLastNote,
           'guest_last_gentle_swap': _guestLastGentleSwap,
           'guest_last_gentle_reason': _guestLastGentleReason,
+          'guest_last_share_anonymously': _guestLastShareAnonymously,
+          'guest_merge_idempotency_key': _guestMergeIdempotencyKey,
           'guest_history': _guestHistory.map((e) => e.toJson()).toList(),
         }),
       );
@@ -748,6 +922,10 @@ class AuthProviderSignIn extends ChangeNotifier {
       _guestLastNote = map['guest_last_note']?.toString();
       _guestLastGentleSwap = map['guest_last_gentle_swap'] == true;
       _guestLastGentleReason = map['guest_last_gentle_reason']?.toString();
+      _guestLastShareAnonymously =
+          map['guest_last_share_anonymously'] != false;
+      _guestMergeIdempotencyKey = map['guest_merge_idempotency_key']
+          ?.toString();
       if (map['guest_history'] is List) {
         _guestHistory = (map['guest_history'] as List)
             .whereType<Map>()
@@ -835,10 +1013,15 @@ class AuthProviderSignIn extends ChangeNotifier {
         } catch (_) {}
       }
     }
+    // Purge offline submission queue & local profile snapshot on signOut so User A's
+    // private photos or reflections can never leak into a subsequent User B login!
+    await OfflineSubmissionQueue.clearAll();
+    _pendingOfflineCount = 0;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kEmailTokenKey);
     await prefs.remove(_kEmailAddrKey);
     await prefs.remove(_kDisplayNameKey);
+    await prefs.remove(_kGuestStateKey);
     await prefs.setBool(_kIsGuestKey, false);
     clear();
   }
@@ -853,9 +1036,6 @@ class AuthProviderSignIn extends ChangeNotifier {
         await FirebaseAuth.instance.currentUser?.delete();
       } catch (_) {}
     }
-    await OfflineSubmissionQueue.clearAll();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kGuestStateKey);
     await signOut();
   }
 
@@ -877,7 +1057,16 @@ class AuthProviderSignIn extends ChangeNotifier {
     _activeCompanion = null;
     _curTaskStatus = 'NOT_DONE';
     _lastCompletedLocalDate = null;
+    _guestLastNote = null;
+    _guestLastGentleSwap = false;
+    _guestLastGentleReason = null;
+    _guestLastShareAnonymously = true;
+    _guestMergeIdempotencyKey = null;
+    _todayCompletedPhotoBytes = null;
+    _rippledReflectionIds.clear();
+    _reportedReflectionIds.clear();
     _guestHistory = [];
+    _pendingOfflineCount = 0;
     notifyListeners();
   }
 

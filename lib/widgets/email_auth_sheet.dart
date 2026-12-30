@@ -29,6 +29,10 @@ class _EmailAuthModal extends StatefulWidget {
 }
 
 class _EmailAuthModalState extends State<_EmailAuthModal> {
+  static final RegExp _emailRegex = RegExp(
+    r'^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$',
+  );
+
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
@@ -57,7 +61,7 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
     final password = _passwordCtrl.text;
     final name = _nameCtrl.text.trim();
 
-    if (!email.contains('@') || !email.contains('.')) {
+    if (!_emailRegex.hasMatch(email)) {
       setState(() => _inlineError = 'Please enter a valid email address.');
       return;
     }
@@ -140,20 +144,27 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final bool ultraCompact = (screenHeight - bottomInset) < 280;
     final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
     final hasGuestProgress = auth.isGuest && (auth.credits > 0 || auth.streak > 0);
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 24, 12, 16),
-        padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+        margin: ultraCompact
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 2)
+            : const EdgeInsets.fromLTRB(12, 24, 12, 16),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: AppTheme.drawerBg,
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(ultraCompact ? 20 : 28),
           border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
         ),
         child: SingleChildScrollView(
+          padding: ultraCompact
+              ? const EdgeInsets.fromLTRB(18, 10, 18, 14)
+              : const EdgeInsets.fromLTRB(22, 18, 22, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

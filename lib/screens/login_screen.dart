@@ -61,8 +61,11 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 26),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.76,
+          ),
+          margin: const EdgeInsets.fromLTRB(12, 36, 12, 16),
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
           decoration: BoxDecoration(
             color: AppTheme.drawerBg,
             borderRadius: BorderRadius.circular(28),
@@ -149,6 +152,18 @@ class _LoginScreenState extends State<LoginScreen> {
                         fontWeight: FontWeight.w700,
                         fontSize: 14.5,
                       ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text(
+                    'Close',
+                    style: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -514,10 +529,11 @@ class _LoginScreenState extends State<LoginScreen> {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // Adaptive 2-column layout for Landscape (2400x1080) & Split-Screen (maxHeight < 580)
+              // Adaptive 2-column layout only when viewport is genuinely wide enough (>= 600dp)
               final bool useTwoColumn =
-                  constraints.maxWidth > constraints.maxHeight ||
-                  (constraints.maxWidth >= 640);
+                  constraints.maxWidth >= 600 &&
+                  (constraints.maxWidth > constraints.maxHeight ||
+                      constraints.maxWidth >= 680);
               final bool isShortSplitScreen =
                   !useTwoColumn && constraints.maxHeight < 620;
 
@@ -623,12 +639,15 @@ class _InteractiveFeaturePill extends StatelessWidget {
               children: [
                 iconWidget,
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -19,6 +21,7 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  int _loadGen = 0;
   TaskHistoryResponse? _historyHeader;
   final List<TaskSubmissionItem> _submissions = [];
   String? _nextCursor;
@@ -30,13 +33,27 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
     _loadInitial();
   }
 
+  int _resolveCompletedStatCount(AuthProviderSignIn auth) {
+    final explicit = _historyHeader?.explicitTotalCompleted;
+    if (explicit != null) {
+      return math.max(explicit, _submissions.length);
+    }
+    if (_hasMore) {
+      return math.max(_submissions.length, auth.streak);
+    }
+    return _submissions.length;
+  }
+
   Future<void> _loadInitial() async {
+    final int gen = ++_loadGen;
+    final bool showFullSpinner =
+        _historyHeader == null && _submissions.isEmpty;
     setState(() {
-      _loading = true;
+      if (showFullSpinner) {
+        _loading = true;
+      }
+      _loadingMore = false;
       _error = null;
-      _submissions.clear();
-      _nextCursor = null;
-      _hasMore = false;
     });
 
     final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
@@ -44,7 +61,7 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
 
     if (auth.isGuest || !auth.isAuthenticated) {
       final q = auth.todayQuest;
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _historyHeader = TaskHistoryResponse(
           curTaskId: q.taskId,
@@ -52,9 +69,14 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
           curGentleTask: q.gentleTask,
           curTaskStatus: auth.curTaskStatus,
           curTaskLocalDate: q.questDate,
+          explicitTotalCompleted: auth.guestHistory.length,
           submissions: auth.guestHistory,
         );
-        _submissions.addAll(auth.guestHistory);
+        _submissions
+          ..clear()
+          ..addAll(auth.guestHistory);
+        _nextCursor = null;
+        _hasMore = false;
         _loading = false;
       });
       return;
@@ -62,7 +84,7 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
 
     final token = await auth.getFreshIdToken() ?? auth.idToken;
     if (token == null || token.isEmpty) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _error = 'Not signed in';
         _loading = false;
@@ -72,18 +94,47 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
 
     try {
       final page = await ApiService.fetchTaskHistory(token, limit: 20);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _historyHeader = page;
-        _submissions.addAll(page.submissions);
+        _submissions
+          ..clear()
+          ..addAll(page.submissions);
         _nextCursor = page.nextCursor;
         _hasMore = page.hasMore;
         _loading = false;
       });
+    } on ApiException catch (e) {
+      if (!mounted || gen != _loadGen) return;
+      if (auth.guestHistory.isNotEmpty) {
+        final q = auth.todayQuest;
+        setState(() {
+          _historyHeader = TaskHistoryResponse(
+            curTaskId: q.taskId,
+            curTask: q.task,
+            curGentleTask: q.gentleTask,
+            curTaskStatus: auth.curTaskStatus,
+            curTaskLocalDate: q.questDate,
+            explicitTotalCompleted: auth.guestHistory.length,
+            submissions: auth.guestHistory,
+          );
+          _submissions
+            ..clear()
+            ..addAll(auth.guestHistory);
+          _nextCursor = null;
+          _hasMore = false;
+          _loading = false;
+        });
+      } else {
+        setState(() {
+          _error = e.userMessage;
+          _loading = false;
+        });
+      }
     } catch (_) {
       // Offline fallback to local cached quest + local pending history
       final q = auth.todayQuest;
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _historyHeader = TaskHistoryResponse(
           curTaskId: q.taskId,
@@ -91,9 +142,14 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
           curGentleTask: q.gentleTask,
           curTaskStatus: auth.curTaskStatus,
           curTaskLocalDate: q.questDate,
+          explicitTotalCompleted: auth.guestHistory.length,
           submissions: auth.guestHistory,
         );
-        _submissions.addAll(auth.guestHistory);
+        _submissions
+          ..clear()
+          ..addAll(auth.guestHistory);
+        _nextCursor = null;
+        _hasMore = false;
         _loading = false;
       });
     }
@@ -101,11 +157,14 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _nextCursor == null) return;
+    final int gen = _loadGen;
     setState(() => _loadingMore = true);
     final auth = Provider.of<AuthProviderSignIn>(context, listen: false);
     final token = await auth.getFreshIdToken() ?? auth.idToken;
     if (token == null || token.isEmpty) {
-      setState(() => _loadingMore = false);
+      if (mounted && gen == _loadGen) {
+        setState(() => _loadingMore = false);
+      }
       return;
     }
     try {
@@ -114,7 +173,7 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
         cursor: _nextCursor,
         limit: 20,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _submissions.addAll(page.submissions);
         _nextCursor = page.nextCursor;
@@ -122,7 +181,9 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
         _loadingMore = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loadingMore = false);
+      if (mounted && gen == _loadGen) {
+        setState(() => _loadingMore = false);
+      }
     }
   }
 
@@ -206,7 +267,7 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
                       color: Color(0xFF2ECC71),
                       size: 20,
                     ),
-                    value: '${_submissions.length}',
+                    value: '${_resolveCompletedStatCount(auth)}',
                     label: 'Completed',
                   ),
                 ),
@@ -365,6 +426,7 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Container(
                                 padding: const EdgeInsets.all(7),
@@ -380,19 +442,36 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: Text(
-                                  item.usedGentleSwap
-                                      ? 'Wave #${item.taskId + 1} · 🌧️ Gentle Wave'
-                                      : 'Wave #${item.taskId + 1}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.usedGentleSwap
+                                          ? 'Wave #${item.taskId + 1} · 🌧️ Gentle Wave'
+                                          : 'Wave #${item.taskId + 1}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    if (item.localDate != null &&
+                                        item.localDate!.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          item.localDate!,
+                                          style: const TextStyle(
+                                            color: AppTheme.textMuted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                               if (item.pendingOfflineSync)
                                 const Padding(
-                                  padding: EdgeInsets.only(right: 6),
+                                  padding: EdgeInsets.only(left: 6),
                                   child: Icon(
                                     Icons.cloud_upload_outlined,
                                     size: 16,
@@ -401,20 +480,11 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
                                 ),
                               if (item.hasImage)
                                 const Padding(
-                                  padding: EdgeInsets.only(right: 8),
+                                  padding: EdgeInsets.only(left: 6),
                                   child: Icon(
                                     Icons.photo_outlined,
                                     size: 16,
                                     color: AppTheme.textMuted,
-                                  ),
-                                ),
-                              if (item.localDate != null &&
-                                  item.localDate!.isNotEmpty)
-                                Text(
-                                  item.localDate!,
-                                  style: const TextStyle(
-                                    color: AppTheme.textMuted,
-                                    fontSize: 12,
                                   ),
                                 ),
                             ],
